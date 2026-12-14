@@ -45,10 +45,7 @@ function DemoBar() {
 
   return (
     <div className="demo-bar">
-      <span className="demo-bar__tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-        <img src="/brand/ornova-emblem.svg" alt="ORNOVA" width={13} height={13} style={{ borderRadius: 2 }} />
-        ORNOVA · IAS
-      </span>
+      <span className="demo-bar__tag">Demo</span>
       <button
         className={'demo-bar__link' + (!isSupervisor && !isAdmin && !isKiosk ? ' is-active' : '')}
         onClick={() => jumpRole('internee', '/home')}
