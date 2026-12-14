@@ -1,0 +1,164 @@
+/* ============================================================
+   Design tokens — from design/03-design-tokens.css
+   Theme: Quiet Authority
+   ============================================================ */
+
+:root {
+  --ink-900: #0b1f26;
+  --ink-800: #0d2a33;
+  --ink-700: #143a45;
+
+  --teal-600: #0e4d5c;
+  --teal-500: #146b7a;
+  --teal-100: #e3eef0;
+
+  --amber-600: #a66a18;
+  --amber-500: #c98a2e;
+  --amber-100: #f7ebd9;
+
+  --paper: #f6f7f5;
+  --white: #ffffff;
+
+  --slate-700: #2a3542;
+  --slate-500: #5c6876;
+  --slate-300: #97a2ae;
+
+  --line: #dde3e6;
+  --line-strong: #c6d0d5;
+
+  --text-primary: var(--slate-700);
+  --text-secondary: var(--slate-500);
+  --text-disabled: var(--slate-300);
+  --text-inverse: var(--white);
+
+  --surface-page: var(--paper);
+  --surface-card: var(--white);
+  --surface-dark: var(--ink-800);
+  --surface-selected: var(--teal-100);
+
+  --border-subtle: var(--line);
+  --border-strong: var(--line-strong);
+  --border-focus: var(--teal-600);
+
+  --action-primary: var(--teal-600);
+  --action-primary-hover: var(--teal-500);
+  --action-accent: var(--amber-500);
+
+  --status-present-fg: #1f6f4a;
+  --status-present-bg: #e7f2ec;
+  --status-late-fg: #8a5a14;
+  --status-late-bg: #fbf0dc;
+  --status-absent-fg: #973b3b;
+  --status-absent-bg: #f8e9e9;
+  --status-excused-fg: #2b5d8a;
+  --status-excused-bg: #e8f0f7;
+  --status-manual-fg: #5c6876;
+  --status-manual-bg: #eef1f3;
+  --status-held-fg: #8a5a14;
+  --status-held-bg: #ffffff;
+
+  --danger: #973b3b;
+  --danger-bg: #f8e9e9;
+  --focus-ring: rgba(14, 77, 92, 0.28);
+
+  --font-display: 'Sora', system-ui, sans-serif;
+  --font-ui: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 999px;
+
+  --shadow-1: 0 1px 2px rgba(11, 31, 38, 0.06);
+  --shadow-2: 0 8px 24px rgba(11, 31, 38, 0.1);
+  --shadow-3: 0 24px 64px rgba(11, 31, 38, 0.18);
+
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --sidebar-w: 240px;
+  --topbar-h: 64px;
+  --content-max: 1200px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 24px;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+
+::selection {
+  background: var(--teal-100);
+}
