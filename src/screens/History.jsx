@@ -3,7 +3,7 @@ import { Badge, Button, Empty, PhoneShell, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
-import { durationLabel } from '../data/seed.js'
+import { DAY_NAMES, dayIndex, durationLabel } from '../data/seed.js'
 import { daysInMonth, firstWeekdayIndex, iso, monthLabel, parseISO, shortDate } from '../lib/format.js'
 
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -50,6 +50,7 @@ export function History() {
   ].filter(([, n]) => n)
 
   const selectedRecord = selected ? byDate[selected] : null
+  const selectedIsScheduled = selected ? days.includes(DAY_NAMES[dayIndex(parseISO(selected))]) : false
 
   return (
     <PhoneShell>
@@ -109,24 +110,56 @@ export function History() {
           ))}
           {cells.map((d, i) => {
             if (!d) return <div key={'e' + i} className="calendar__cell is-empty" />
+            const dt = new Date(year, month, d)
             const dateISO = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
             const rec = byDate[dateISO]
             const isFuture = dateISO > todayISO
+            const isScheduled = days.includes(DAY_NAMES[dayIndex(dt)])
+            const clickable = Boolean(rec) || (isScheduled && !isFuture)
+            const isMissedScheduled = isScheduled && !rec && !isFuture
+            const isOffDay = !isScheduled && !rec
+
             return (
               <button
                 key={dateISO}
                 className={
                   'calendar__cell' +
                   (dateISO === todayISO ? ' is-today' : '') +
-                  (isFuture ? ' is-future' : '') +
+                  (isFuture || isOffDay ? ' is-future' : '') +
                   (selected === dateISO ? ' is-selected' : '')
                 }
-                onClick={() => rec && setSelected(dateISO)}
-                aria-label={`${d} ${monthLabel(view)}${rec ? ', ' + rec.status : ''}`}
-                disabled={!rec}
+                style={
+                  isOffDay
+                    ? { opacity: 0.45 }
+                    : isScheduled && isFuture
+                      ? { background: 'rgba(13, 115, 119, 0.04)' }
+                      : undefined
+                }
+                onClick={() => clickable && setSelected(dateISO)}
+                aria-label={`${d} ${monthLabel(view)}${
+                  rec ? `, ${rec.status}` : isScheduled ? ', scheduled' : ', off day'
+                }`}
+                disabled={!clickable}
               >
                 <span>{d}</span>
-                {rec && <span className={`dot dot--${rec.status}`} />}
+                {rec ? (
+                  <span className={`dot dot--${rec.status}`} />
+                ) : isMissedScheduled ? (
+                  <span
+                    className="dot"
+                    style={{
+                      border: '1.5px solid var(--line-strong)',
+                      background: 'transparent',
+                    }}
+                  />
+                ) : isScheduled ? (
+                  <span
+                    className="dot"
+                    style={{
+                      background: 'var(--teal-100)',
+                    }}
+                  />
+                ) : null}
               </button>
             )
           })}
@@ -137,6 +170,13 @@ export function History() {
           <span className="legend__item"><span className="dot dot--late" />Late</span>
           <span className="legend__item"><span className="dot dot--absent" />Absent</span>
           <span className="legend__item"><span className="dot dot--excused" />Excused</span>
+          <span className="legend__item">
+            <span
+              className="dot"
+              style={{ border: '1.5px solid var(--line-strong)', background: 'transparent' }}
+            />
+            Missed / no scan
+          </span>
         </div>
 
         <div className="mt-24">
@@ -176,8 +216,9 @@ export function History() {
               </Button>
               <Button
                 onClick={() => {
+                  const targetDate = selected
                   setSelected(null)
-                  navigate('/requests')
+                  navigate(`/requests?new=1&date=${targetDate}`)
                 }}
               >
                 Request a correction
@@ -219,7 +260,17 @@ export function History() {
               )}
             </div>
           ) : (
-            <p className="body muted">Nothing was recorded on this day.</p>
+            <div className="stack stack-12">
+              <p className="body muted">
+                {selectedIsScheduled
+                  ? 'No check-in was recorded on this scheduled day.'
+                  : 'Nothing was recorded on this day.'}
+              </p>
+              <div className="inline-note inline-note--info">
+                <Icon name="info" size={16} />
+                If you attended or need excused leave for this date, send a request to your supervisor.
+              </div>
+            </div>
           )}
         </Sheet>
       )}

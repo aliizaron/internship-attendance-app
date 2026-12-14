@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Avatar, Badge, Button, CountBadge, DesktopShell, Kpi, PageHead } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { navigate } from '../../router.jsx'
-import { longDate, shortDate } from '../../lib/format.js'
+import { longDate } from '../../lib/format.js'
 import { toCsv, download } from '../../lib/csv.js'
 import { Decision } from './Decision.jsx'
 
@@ -14,13 +14,43 @@ const NAV = [
   { to: '/supervisor/display', label: 'Display', icon: 'monitor', match: ['/supervisor/display'] },
 ]
 
+const CAMPUSES = ['All campuses', 'Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+const STATUSES = ['All', 'Present', 'Late', 'Absent']
+
+function initialsFor(name) {
+  return (name || 'SV')
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+}
+
 export function SupervisorShell({ children, queueCount }) {
-  const { profile } = useStore()
-  const nav = NAV.map((n) =>
+  const store = useStore()
+  const rawUser = store.user || store.profile || {}
+  const name = rawUser.name || 'Supervisor'
+  const role = rawUser.role || 'supervisor'
+  const user = {
+    ...rawUser,
+    name,
+    initials: rawUser.initials || initialsFor(name),
+    campus: rawUser.campus || 'Lagos Main',
+    role,
+  }
+
+  const path = window.location.hash.replace(/^#/, '')
+  const baseNav = NAV.map((n) =>
     n.to === '/supervisor/exceptions' ? { ...n, count: queueCount || undefined } : n,
   )
+  const nav =
+    role === 'admin' || path.startsWith('/admin')
+      ? [...baseNav, { to: '/admin', label: 'Admin Console', icon: 'grid', match: ['/admin'] }]
+      : baseNav
+
   return (
-    <DesktopShell role="Supervisor" nav={nav} user={profile}>
+    <DesktopShell role={role === 'admin' ? 'Admin' : 'Supervisor'} nav={nav} user={user}>
       {children}
     </DesktopShell>
   )
@@ -30,26 +60,104 @@ export function Roster() {
   const store = useStore()
   const { roster, queue, now, decisions = [] } = store
   const [query, setQuery] = useState('')
+  const [campusFilter, setCampusFilter] = useState('All campuses')
+  const [statusFilter, setStatusFilter] = useState('All')
   const [resolution, setResolution] = useState(null)
+  const [lastUpdated, setLastUpdated] = useState(() => Date.now())
+  const [secondsAgo, setSecondsAgo] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [lastExport, setLastExport] = useState(null)
+
+  const runRefresh = async () => {
+    if (!store.refreshSupervisor) {
+      setLastUpdated(Date.now())
+      setSecondsAgo(0)
+      return
+    }
+    setRefreshing(true)
+    try {
+      await store.refreshSupervisor()
+    } catch {
+      /* keep current cached store state */
+    } finally {
+      setLastUpdated(Date.now())
+      setSecondsAgo(0)
+      setRefreshing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (store.refreshSupervisor) {
+      runRefresh()
+    }
+    const poll = setInterval(() => {
+      runRefresh()
+    }, 30000)
+    return () => clearInterval(poll)
+  }, [])
+
+  useEffect(() => {
+    const tick = setInterval(() => {
+      setSecondsAgo(Math.max(0, Math.floor((Date.now() - lastUpdated) / 1000)))
+    }, 1000)
+    return () => clearInterval(tick)
+  }, [lastUpdated])
+
+  const campusRoster = useMemo(
+    () =>
+      roster.filter(
+        (p) => campusFilter === 'All campuses' || (p.campus || 'Lagos Main') === campusFilter,
+      ),
+    [roster, campusFilter],
+  )
+
+  const campusQueue = useMemo(
+    () =>
+      queue.filter(
+        (q) => campusFilter === 'All campuses' || (q.campus || 'Lagos Main') === campusFilter,
+      ),
+    [queue, campusFilter],
+  )
 
   const counts = useMemo(() => {
     const c = { present: 0, late: 0, absent: 0 }
-    roster.forEach((p) => {
+    campusRoster.forEach((p) => {
       if (p.status === 'absent') c.absent++
       else if (p.status === 'late') c.late++
       else c.present++
     })
-    return { ...c, expected: roster.length, unaccounted: queue.length }
-  }, [roster, queue])
+    return { ...c, expected: campusRoster.length, unaccounted: campusQueue.length }
+  }, [campusRoster, campusQueue])
 
-  const rows = roster.filter((p) =>
-    (p.name + p.programme).toLowerCase().includes(query.toLowerCase()),
-  )
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return campusRoster.filter((p) => {
+      if (statusFilter !== 'All') {
+        const target = statusFilter.toLowerCase()
+        if (target === 'present') {
+          if (p.status !== 'present' && p.status !== 'manual') return false
+        } else if (p.status !== target) {
+          return false
+        }
+      }
+      if (!q) return true
+      return `${p.name} ${p.programme || ''} ${p.campus || ''}`.toLowerCase().includes(q)
+    })
+  }, [campusRoster, statusFilter, query])
+
+  const hasFilters = query !== '' || campusFilter !== 'All campuses' || statusFilter !== 'All'
+
+  const clearFilters = () => {
+    setQuery('')
+    setCampusFilter('All campuses')
+    setStatusFilter('All')
+  }
 
   const exportCsv = () => {
     const csv = toCsv(rows, [
       { label: 'Name', value: (r) => r.name },
       { label: 'Programme', value: (r) => r.programme },
+      { label: 'Campus', value: (r) => r.campus || 'Lagos Main' },
       { label: 'Status', value: (r) => r.status },
       { label: 'In', value: (r) => r.in },
       { label: 'Out', value: (r) => r.out },
@@ -57,7 +165,11 @@ export function Roster() {
       { label: 'Flag', value: (r) => r.flag },
     ])
     download(`roster-${now.toISOString().slice(0, 10)}.csv`, csv)
-    store.showToast('Roster exported as CSV')
+    setLastExport({
+      at: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      count: rows.length,
+    })
+    store.showToast(`Exported ${rows.length} roster rows as CSV`)
   }
 
   return (
@@ -65,7 +177,7 @@ export function Roster() {
       <PageHead
         eyebrow="Live"
         title="Roster"
-        meta={`${longDate(now)} · ${counts.expected} expected today`}
+        meta={`${longDate(now)} · ${counts.expected} expected today${campusFilter !== 'All campuses' ? ` · ${campusFilter}` : ''}`}
         actions={
           <Button variant="secondary" onClick={exportCsv}>
             <Icon name="download" size={16} />
@@ -84,21 +196,51 @@ export function Roster() {
 
       <div className="roster-grid mt-24">
         <div>
-          <div className="row between mb-16" style={{ gap: 12 }}>
-            <label className="search" style={{ width: 280, height: 40 }}>
-              <Icon name="search" size={16} />
-              <input
-                placeholder="Search by name or programme"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search roster"
-              />
-            </label>
+          <div className="row between mb-16" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="row row-8" style={{ flexWrap: 'wrap', flex: 1 }}>
+              <label className="search" style={{ width: 240, height: 40 }}>
+                <Icon name="search" size={16} />
+                <input
+                  placeholder="Search by name or programme"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search roster"
+                />
+              </label>
+              <select
+                className="select"
+                aria-label="Filter by campus"
+                value={campusFilter}
+                onChange={(e) => setCampusFilter(e.target.value)}
+                style={{ width: 165, height: 40 }}
+              >
+                {CAMPUSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="select"
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                style={{ width: 135, height: 40 }}
+              >
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s === 'All' ? 'All statuses' : s}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="row row-8">
               <span className="caption muted">{rows.length} shown</span>
-              <button className="btn btn--ghost" onClick={() => setQuery('')}>
-                Clear
-              </button>
+              {hasFilters && (
+                <button className="btn btn--ghost" style={{ height: 36 }} onClick={clearFilters}>
+                  Clear
+                </button>
+              )}
             </div>
           </div>
 
@@ -121,20 +263,32 @@ export function Roster() {
                     <td colSpan={7}>
                       <div className="empty" style={{ padding: 32 }}>
                         <Icon name="search" size={28} />
-                        <div className="empty__title">No one matches “{query}”</div>
-                        <div className="empty__body">Try a shorter name, or clear the search.</div>
+                        <div className="empty__title">
+                          {query ? `No one matches “${query}”` : 'No matching records'}
+                        </div>
+                        <div className="empty__body">
+                          Try adjusting your campus or status filter, or clear the search.
+                        </div>
                       </div>
                     </td>
                   </tr>
                 )}
                 {rows.map((p) => (
-                  <tr key={p.id} className="row-btn" onClick={() => navigate('/supervisor/person/' + p.id)} style={{ cursor: 'pointer' }}>
+                  <tr
+                    key={p.id}
+                    className="row-btn"
+                    onClick={() => navigate('/supervisor/person/' + p.id)}
+                    style={{ cursor: 'pointer' }}
+                  >
                     <td>
                       <div className="who">
-                        <Avatar initials={p.initials} size={32} tone="slate" />
+                        <Avatar initials={p.initials || initialsFor(p.name)} size={32} tone="slate" />
                         <div>
                           <strong>{p.name}</strong>
-                          <span>{p.programme}</span>
+                          <span>
+                            {p.programme}
+                            {p.campus ? ` · ${p.campus}` : ''}
+                          </span>
                         </div>
                       </div>
                     </td>
@@ -175,7 +329,17 @@ export function Roster() {
 
           <div className="live-foot">
             <span className="live-dot" />
-            Updated 12 s ago · refreshes every 30 s
+            <span>
+              Updated {secondsAgo} s ago · refreshes every 30 s
+            </span>
+            <button
+              className="text-btn"
+              onClick={runRefresh}
+              disabled={refreshing}
+              style={{ marginLeft: 8 }}
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
           </div>
         </div>
 
@@ -196,7 +360,7 @@ export function Roster() {
             queue.map((q) => (
               <div className="queue-card" key={q.id}>
                 <div className="row row-8">
-                  <Avatar initials={q.initials} size={24} tone="amber" />
+                  <Avatar initials={q.initials || initialsFor(q.name)} size={24} tone="amber" />
                   <span className="strong" style={{ fontSize: 14 }}>{q.name}</span>
                 </div>
                 <div className="queue-card__issue">{q.issue}</div>
@@ -212,14 +376,29 @@ export function Roster() {
             ))
           )}
 
-          <button className="text-btn" style={{ alignSelf: 'flex-start' }}>
-            View all {queue.length} in Exceptions
-          </button>
+          {queue.length > 0 && (
+            <button
+              className="text-btn"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => navigate('/supervisor/exceptions')}
+            >
+              View all {queue.length} in Exceptions
+            </button>
+          )}
 
           <div className="card card--flat mt-16">
             <div className="eyebrow mb-8">Last export</div>
-            <div className="body">Roster · today</div>
-            <div className="caption muted">CSV · includes held rows</div>
+            {lastExport ? (
+              <>
+                <div className="body">Roster · today at <span className="mono">{lastExport.at}</span></div>
+                <div className="caption muted">CSV · {lastExport.count} filtered rows</div>
+              </>
+            ) : (
+              <>
+                <div className="body">Not exported yet</div>
+                <div className="caption muted">CSV · exports current filtered rows</div>
+              </>
+            )}
           </div>
         </aside>
       </div>
@@ -228,8 +407,8 @@ export function Roster() {
         <Decision
           item={resolution}
           onClose={() => setResolution(null)}
-          onDone={(approve, reason, note) => {
-            store.decide(resolution.id, approve, reason, note)
+          onDone={(approve, reason, note, correctedTime) => {
+            store.decide(resolution.id, approve, reason, note, correctedTime)
             setResolution(null)
           }}
         />

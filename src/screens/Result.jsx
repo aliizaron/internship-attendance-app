@@ -1,17 +1,24 @@
+import { useState } from 'react'
 import { Button } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
-import { durationLabel } from '../data/seed.js'
+import { durationLabel, isoDate } from '../data/seed.js'
 
 export function Result({ kind }) {
   const store = useStore()
-  const { today, profile } = store
+  const { today, profile, lastScanResult, now } = store
+  const [busy, setBusy] = useState(false)
+
+  const serverMatch = lastScanResult && lastScanResult.outcome === kind ? lastScanResult : null
 
   if (kind === 'check-in' || kind === 'check-out') {
     const checkout = kind === 'check-out'
-    const at = checkout ? today.out : today.in
-    const hours = checkout ? durationLabel(today.in, today.out) : null
+    const at = serverMatch?.at || (checkout ? today.out : today.in)
+    const campus = serverMatch?.campus || profile.campus
+    const isLate = typeof serverMatch?.late === 'boolean' ? serverMatch.late : today.late
+    const hours = serverMatch?.hours || (checkout ? durationLabel(today.in, today.out) : null)
+
     return (
       <div className="phone">
         <div className="result">
@@ -20,19 +27,24 @@ export function Result({ kind }) {
           </div>
           <h1 className="display-l">{checkout ? 'Checked out' : 'Checked in'}</h1>
           <div className="result__time">{at || '08:02'}</div>
-          <div className="body muted">{profile.campus}</div>
+          <div className="body muted">{campus}</div>
           {checkout ? (
             <div className="body muted mono">{hours} today</div>
           ) : (
             <div className="row row-8">
-              <span className={`badge badge--${today.late ? 'late' : 'present'}`}>
+              <span className={`badge badge--${isLate ? 'late' : 'present'}`}>
                 <Icon name="check" size={12} strokeWidth={2.4} />
-                {today.late ? 'Late' : 'Present'}
+                {isLate ? 'Late' : 'Present'}
               </span>
             </div>
           )}
-          {!checkout && today.late && (
-            <p className="caption muted">Late after 08:15.</p>
+          {!checkout && isLate && (
+            <p className="caption muted">
+              {serverMatch?.message || 'Late after 08:15.'}
+            </p>
+          )}
+          {checkout && serverMatch?.message && (
+            <p className="caption muted">{serverMatch.message}</p>
           )}
           <div className="result__actions">
             <Button size="lg" block onClick={() => navigate('/home')}>
@@ -45,6 +57,40 @@ export function Result({ kind }) {
         </div>
       </div>
     )
+  }
+
+  const askForCorrection = async (detail, fallbackNote) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await store.addRequest({
+        type: 'Correction',
+        date: isoDate(now),
+        detail,
+        note: serverMatch?.message || fallbackNote,
+      })
+      navigate('/requests')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not send request')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const askForDeviceApproval = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await store.requestDeviceRemoval(
+        serverMatch?.message ||
+          'Unapproved device check-in attempt — requesting supervisor approval for this device.',
+      )
+      navigate('/home')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not send device approval request')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const CONFIG = {
@@ -62,15 +108,16 @@ export function Result({ kind }) {
       primary: 'Scan again',
       onPrimary: () => navigate('/scan'),
       secondary: 'Ask supervisor',
-      onSecondary: () => {
-        store.showToast('Supervisor notified')
-        navigate('/home')
-      },
+      onSecondary: () =>
+        askForCorrection(
+          'Expired QR code',
+          'Unable to scan the rotating kiosk QR code before it expired.',
+        ),
     },
     already: {
       icon: 'checkCircle',
       title: "You're already checked in",
-      body: `You checked in at ${today.in || '08:02'} at ${profile.campus}.`,
+      body: `You checked in at ${serverMatch?.in || serverMatch?.at || today.in || '08:02'} at ${serverMatch?.campus || profile.campus}.`,
       primary: 'View today',
       onPrimary: () => navigate('/home'),
       secondary: 'Done',
@@ -81,10 +128,11 @@ export function Result({ kind }) {
       title: 'Check-in is closed',
       body: 'The window closed at 09:30.',
       primary: 'Ask supervisor',
-      onPrimary: () => {
-        store.showToast('Supervisor notified')
-        navigate('/home')
-      },
+      onPrimary: () =>
+        askForCorrection(
+          'Check-in outside window',
+          'Attempted to check in outside the scheduled check-in window.',
+        ),
       secondary: 'Done',
       onSecondary: () => navigate('/home'),
     },
@@ -93,10 +141,7 @@ export function Result({ kind }) {
       title: "This device isn't approved",
       body: 'Your supervisor needs to approve this phone before you can check in.',
       primary: 'Ask supervisor',
-      onPrimary: () => {
-        store.showToast('Approval requested')
-        navigate('/home')
-      },
+      onPrimary: askForDeviceApproval,
       secondary: 'Log out',
       danger: true,
       onSecondary: () => {
@@ -115,7 +160,12 @@ export function Result({ kind }) {
     },
   }
 
-  const c = CONFIG[kind] || CONFIG.invalid
+  const base = CONFIG[kind] || CONFIG.invalid
+  const c = {
+    ...base,
+    title: serverMatch?.title || base.title,
+    body: serverMatch?.message || serverMatch?.body || base.body,
+  }
 
   return (
     <div className="phone">
@@ -139,11 +189,23 @@ export function Result({ kind }) {
           {c.body}
         </p>
         <div className="result__actions">
-          <Button size="lg" block onClick={c.onPrimary}>
+          <Button
+            size="lg"
+            block
+            onClick={c.onPrimary}
+            loading={busy && (kind === 'closed' || kind === 'device')}
+            disabled={busy}
+          >
             {c.primary}
           </Button>
           {c.secondary && (
-            <Button variant="ghost" block onClick={c.onSecondary}>
+            <Button
+              variant="ghost"
+              block
+              onClick={c.onSecondary}
+              loading={busy && kind === 'expired'}
+              disabled={busy}
+            >
               {c.secondary}
             </Button>
           )}

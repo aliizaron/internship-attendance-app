@@ -1,5 +1,6 @@
 node_modules/
 dist/
+data/
 .vercel/
 .DS_Store
 ._.DS_Store

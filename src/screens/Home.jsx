@@ -2,7 +2,7 @@ import { Avatar, Badge, Button, PhoneShell, Stat } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { WINDOW, useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
-import { minutesOf, DAY_LONG } from '../data/seed.js'
+import { DAY_LONG, DAY_NAMES, dayIndex, minutesOf } from '../data/seed.js'
 import { greeting, iso, parseISO, shortDate } from '../lib/format.js'
 
 function hoursBetween(inTime, outTime, nowMin) {
@@ -22,13 +22,16 @@ export function Home() {
   const outState = today.status === 'out'
   const late = today.late
 
+  const todayDay = DAY_NAMES[dayIndex(now)]
+  const isScheduledToday = days.includes(todayDay)
+
   const recent = [...store.records]
     .filter((r) => r.date !== iso(now))
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 3)
 
   const dayNames = days.map((d) => DAY_LONG[d])
-  const scheduleLabel = dayNames.length <= 2 ? dayNames.join(', ') : dayNames.join(', ')
+  const scheduleLabel = dayNames.length > 0 ? dayNames.join(', ') : 'No days selected'
 
   return (
     <PhoneShell>
@@ -52,7 +55,33 @@ export function Home() {
             Today · {profile.campus}
           </div>
 
-          {today.status === 'none' && (
+          {today.status === 'none' && !isScheduledToday && (
+            <>
+              <div className="status-card__headline">Not scheduled today</div>
+              <div className="window-line">
+                {DAY_LONG[todayDay]} is an off-day · {canCheckIn ? `window open until ${WINDOW.close}` : nowMin < minutesOf(WINDOW.open) ? `opens ${WINDOW.open}` : `closed ${WINDOW.close}`}
+              </div>
+              <Button
+                size="lg"
+                block
+                variant="secondary"
+                className="mt-8"
+                disabled={!canCheckIn}
+                onClick={() => navigate('/scan')}
+              >
+                {canCheckIn
+                  ? 'Optional check-in'
+                  : nowMin < minutesOf(WINDOW.open)
+                    ? `Optional check-in opens at ${WINDOW.open}`
+                    : `Check-in closed at ${WINDOW.close}`}
+              </Button>
+              <p className="caption muted center">
+                Coming in extra? You can still scan during the check-in window.
+              </p>
+            </>
+          )}
+
+          {today.status === 'none' && isScheduledToday && (
             <>
               <div className="status-card__headline">
                 {canCheckIn ? 'Not checked in yet' : nowMin < minutesOf(WINDOW.open) ? 'Check-in opens soon' : 'Check-in is closed'}

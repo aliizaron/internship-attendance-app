@@ -4,14 +4,83 @@ import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
 import { DAY_LONG, DAY_NAMES } from '../data/seed.js'
-import { longDate } from '../lib/format.js'
+import { longDate, parseISO } from '../lib/format.js'
+
+function formatStartedAt(val) {
+  if (!val) return '—'
+  if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+    const d = parseISO(val.slice(0, 10))
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    }
+  }
+  return val
+}
+
+function resolveDeviceMeta(profile) {
+  if (profile.deviceRemovalRequested) {
+    return {
+      badge: 'held',
+      icon: 'clock',
+      label: 'Removal requested',
+      subtitle: 'Waiting for supervisor approval',
+    }
+  }
+  const statusRaw = (
+    profile.deviceStatus ||
+    (profile.deviceApproved === false ? 'pending' : 'approved')
+  ).toLowerCase()
+
+  if (statusRaw === 'pending' || statusRaw === 'unapproved') {
+    return {
+      badge: 'held',
+      icon: 'clock',
+      label: 'Pending approval',
+      subtitle: 'Waiting for supervisor approval',
+    }
+  }
+  if (statusRaw === 'removed' || statusRaw === 'revoked' || statusRaw === 'none') {
+    return {
+      badge: 'absent',
+      icon: 'x',
+      label: 'Removed',
+      subtitle: 'No active bound phone',
+    }
+  }
+  return {
+    badge: 'present',
+    icon: 'check',
+    label: 'Approved',
+    subtitle: 'Approved · this phone only',
+  }
+}
 
 export function Profile() {
   const store = useStore()
   const { profile, days, now, todayRecord } = store
   const [removeOpen, setRemoveOpen] = useState(false)
+  const [removing, setRemoving] = useState(false)
 
   const ordered = [...days].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b))
+  const deviceId = profile.deviceId || profile.boundDeviceId || ''
+  const deviceMeta = resolveDeviceMeta(profile)
+
+  const confirmRemoveDevice = async () => {
+    if (removing) return
+    setRemoving(true)
+    try {
+      await store.requestDeviceRemoval('User requested device replacement')
+      setRemoveOpen(false)
+    } catch (err) {
+      store.showToast(err?.message || 'Could not send removal request')
+    } finally {
+      setRemoving(false)
+    }
+  }
 
   return (
     <PhoneShell>
@@ -44,11 +113,11 @@ export function Profile() {
             </div>
             <div>
               <dt>Days</dt>
-              <dd>{ordered.map((d) => DAY_LONG[d]).join(', ')}</dd>
+              <dd>{ordered.map((d) => DAY_LONG[d]).join(', ') || '—'}</dd>
             </div>
             <div>
               <dt>Started</dt>
-              <dd className="mono">6 Oct 2026</dd>
+              <dd className="mono">{formatStartedAt(profile.startedAt)}</dd>
             </div>
           </dl>
         </div>
@@ -70,18 +139,27 @@ export function Profile() {
             >
               <Icon name="phone" size={18} />
             </span>
-            <div className="grow">
-              <div className="body strong">{profile.device}</div>
-              <div className="caption muted">Approved · this phone only</div>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="body strong">{profile.device || 'Bound device'}</div>
+              <div className="caption muted">{deviceMeta.subtitle}</div>
+              {deviceId && (
+                <div
+                  className="caption dim mono mt-4"
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  title={deviceId}
+                >
+                  ID: {deviceId}
+                </div>
+              )}
             </div>
-            <span className="badge badge--present">
-              <Icon name="check" size={12} strokeWidth={2.4} />
-              Active
+            <span className={`badge badge--${deviceMeta.badge}`}>
+              <Icon name={deviceMeta.icon} size={12} strokeWidth={2.4} />
+              {deviceMeta.label}
             </span>
           </div>
           <hr className="divider" style={{ margin: '16px 0' }} />
           <p className="caption muted">
-            Check-in only works from this phone. A new phone needs your supervisor's approval.
+            Check-in only works from this phone. A new phone needs your supervisor&apos;s approval.
           </p>
           <button className="text-btn mt-8" onClick={() => setRemoveOpen(true)} style={{ padding: 0 }}>
             Remove this device
@@ -123,25 +201,23 @@ export function Profile() {
         </div>
 
         <p className="caption dim center mt-24">
-          Internship Attendance · demo build. No location is ever collected.
+          Internship Attendance · no location is ever collected.
         </p>
       </div>
 
       {removeOpen && (
         <Sheet
           title="Remove this device?"
-          onClose={() => setRemoveOpen(false)}
+          onClose={() => !removing && setRemoveOpen(false)}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setRemoveOpen(false)}>
+              <Button variant="ghost" onClick={() => setRemoveOpen(false)} disabled={removing}>
                 Keep it
               </Button>
               <Button
                 variant="danger"
-                onClick={() => {
-                  setRemoveOpen(false)
-                  store.showToast('Removal request sent to your supervisor')
-                }}
+                loading={removing}
+                onClick={confirmRemoveDevice}
               >
                 Remove device
               </Button>
@@ -149,7 +225,7 @@ export function Profile() {
           }
         >
           <p className="body muted">
-            You won't be able to check in until your supervisor approves a new phone. Your record
+            You won&apos;t be able to check in until your supervisor approves a new phone. Your record
             stays intact.
           </p>
         </Sheet>

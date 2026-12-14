@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
@@ -7,6 +7,7 @@ import { DAY_LONG, DAY_NAMES } from '../../data/seed.js'
 
 function nextOccurrence(now, dayName) {
   const target = DAY_NAMES.indexOf(dayName)
+  if (target < 0) return now
   const todayIdx = (now.getDay() + 6) % 7
   const diff = (target - todayIdx + 7) % 7
   const d = new Date(now)
@@ -14,22 +15,41 @@ function nextOccurrence(now, dayName) {
   return d
 }
 
+function formatVersionDate(value) {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return String(value)
+  return parsed.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
 export function Days({ mode = 'onboarding' }) {
   const store = useStore()
-  const [selected, setSelected] = useState(store.days)
-  const [saved, setSaved] = useState(false)
+  const [selected, setSelected] = useState(store.days || [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (Array.isArray(store.days) && store.days.length > 0) {
+      setSelected(store.days)
+    }
+  }, [store.days])
 
   const toggle = (day) => {
     setSelected((cur) =>
-      cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day].sort(
-        (a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b),
-      ),
+      cur.includes(day)
+        ? cur.filter((d) => d !== day)
+        : [...cur, day].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b)),
     )
-    setSaved(false)
+    setError('')
   }
 
   const ready = selected.length >= 2
-  const names = selected.map((d) => DAY_LONG[d])
+  const ordered = [...selected].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b))
+  const names = ordered.map((d) => DAY_LONG[d])
 
   const summary =
     names.length === 0
@@ -40,16 +60,26 @@ export function Days({ mode = 'onboarding' }) {
           ? `You'll attend ${names[0]} and ${names[1]}.`
           : `You'll attend ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}.`
 
-  const submit = () => {
-    store.saveDays(selected)
-    if (mode === 'schedule') {
-      store.showToast('Your days are saved')
-      navigate('/home')
-    } else {
-      store.completeOnboarding()
-      navigate('/welcome')
+  const submit = async () => {
+    if (!ready || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await store.saveDays(ordered, mode === 'onboarding')
+      if (mode === 'schedule') {
+        store.showToast('Your days are saved')
+        navigate('/home')
+      } else {
+        navigate('/welcome')
+      }
+    } catch (err) {
+      setError(err.message || 'Could not save your schedule. Try again.')
+    } finally {
+      setBusy(false)
     }
   }
+
+  const versions = Array.isArray(store.scheduleVersions) ? store.scheduleVersions : []
 
   return (
     <div className="phone">
@@ -57,13 +87,23 @@ export function Days({ mode = 'onboarding' }) {
         {mode === 'onboarding' ? (
           <div className="row between" style={{ marginBottom: 20 }}>
             <span className="eyebrow">Step 2 of 2</span>
-            <button className="btn btn--icon" onClick={() => navigate('/verify')} aria-label="Back">
+            <button
+              type="button"
+              className="btn btn--icon"
+              onClick={() => navigate('/verify')}
+              aria-label="Back"
+            >
               <Icon name="arrowLeft" size={20} />
             </button>
           </div>
         ) : (
           <div className="row between" style={{ marginBottom: 20 }}>
-            <button className="btn btn--icon" onClick={() => navigate('/home')} aria-label="Back">
+            <button
+              type="button"
+              className="btn btn--icon"
+              onClick={() => navigate('/home')}
+              aria-label="Back"
+            >
               <Icon name="arrowLeft" size={20} />
             </button>
             <span className="eyebrow">Your schedule</span>
@@ -101,7 +141,9 @@ export function Days({ mode = 'onboarding' }) {
                   {DAY_LONG[day]}
                 </span>
                 <span className="caption dim mono">
-                  {closed ? 'Closed' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                  {closed
+                    ? 'Closed'
+                    : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                 </span>
               </button>
             )
@@ -113,19 +155,37 @@ export function Days({ mode = 'onboarding' }) {
           <p className="body">{summary}</p>
         </div>
 
+        {error && (
+          <div className="inline-note inline-note--error mt-16">
+            <Icon name="alert" size={16} />
+            <span>{error}</span>
+          </div>
+        )}
+
         {mode === 'schedule' && (
           <div className="stack stack-12 mt-24">
             <div className="eyebrow">Version history</div>
-            <div className="list-row">
-              <span className="mono-sm muted">1 Dec 2026</span>
-              <span className="grow body">Mon, Thu</span>
-              <span className="caption muted">Current</span>
-            </div>
-            <div className="list-row">
-              <span className="mono-sm muted">6 Oct 2026</span>
-              <span className="grow body">Mon, Wed, Fri</span>
-              <span className="caption muted">Superseded</span>
-            </div>
+            {versions.length === 0 ? (
+              <p className="caption muted">No previous schedule versions recorded yet.</p>
+            ) : (
+              <div>
+                {versions.map((v, idx) => {
+                  const dateText = formatVersionDate(
+                    v.effectiveFrom || v.effectiveDate || v.createdAt || v.date,
+                  )
+                  const daysText = Array.isArray(v.days) ? v.days.join(', ') : String(v.days || '')
+                  const statusText =
+                    v.status || (idx === 0 ? 'Current' : 'Superseded')
+                  return (
+                    <div className="list-row" key={v.id || `${dateText}-${idx}`}>
+                      <span className="mono-sm muted">{dateText}</span>
+                      <span className="grow body">{daysText}</span>
+                      <span className="caption muted">{statusText}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -135,7 +195,7 @@ export function Days({ mode = 'onboarding' }) {
           <span className="caption muted">{selected.length} selected</span>
           <span className="caption dim">Minimum 2</span>
         </div>
-        <Button block onClick={submit} disabled={!ready}>
+        <Button block onClick={submit} disabled={!ready} loading={busy}>
           {mode === 'onboarding' ? 'Continue' : 'Save changes'}
         </Button>
       </div>

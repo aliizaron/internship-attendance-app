@@ -19,30 +19,53 @@ import { Exceptions } from './screens/supervisor/Exceptions.jsx'
 import { Reports } from './screens/supervisor/Reports.jsx'
 import { DisplayHealth } from './screens/supervisor/DisplayHealth.jsx'
 import { Person } from './screens/supervisor/Person.jsx'
+import { AdminDashboard } from './screens/admin/AdminDashboard.jsx'
 
-const PUBLIC = ['/login', '/verify', '/days', '/welcome', '/kiosk']
+const PUBLIC = ['/login', '/verify', '/kiosk']
 
 function DemoBar() {
-  const { clock, setClock, resetAll } = useStore()
-  const path = useRoute()
+  const { clock, setClock, resetAll, authed, switchRole } = useStore()
+  const rawPath = useRoute()
+  const path = rawPath.split('?')[0]
 
   const isSupervisor = path.startsWith('/supervisor')
+  const isAdmin = path.startsWith('/admin')
   const isKiosk = path.startsWith('/kiosk')
+
+  async function jumpRole(role, target) {
+    if (authed && typeof switchRole === 'function') {
+      try {
+        await switchRole(role)
+      } catch {
+        // fallback to direct navigation
+      }
+    }
+    navigate(target)
+  }
 
   return (
     <div className="demo-bar">
-      <span className="demo-bar__tag">Demo</span>
+      <span className="demo-bar__tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <img src="/brand/ornova-emblem.svg" alt="ORNOVA" width={13} height={13} style={{ borderRadius: 2 }} />
+        ORNOVA · IAS
+      </span>
       <button
-        className={'demo-bar__link' + (!isSupervisor && !isKiosk ? ' is-active' : '')}
-        onClick={() => navigate('/home')}
+        className={'demo-bar__link' + (!isSupervisor && !isAdmin && !isKiosk ? ' is-active' : '')}
+        onClick={() => jumpRole('internee', '/home')}
       >
         Internee
       </button>
       <button
         className={'demo-bar__link' + (isSupervisor ? ' is-active' : '')}
-        onClick={() => navigate('/supervisor/roster')}
+        onClick={() => jumpRole('supervisor', '/supervisor/roster')}
       >
         Supervisor
+      </button>
+      <button
+        className={'demo-bar__link' + (isAdmin ? ' is-active' : '')}
+        onClick={() => jumpRole('admin', '/admin')}
+      >
+        Admin
       </button>
       <button
         className={'demo-bar__link' + (isKiosk ? ' is-active' : '')}
@@ -77,27 +100,28 @@ function DemoBar() {
 }
 
 function Screens() {
-  const path = useRoute()
-  const { authed, onboarded } = useStore()
+  const rawPath = useRoute()
+  const path = rawPath.split('?')[0]
+  const { authed, loading } = useStore()
 
   useEffect(() => {
-    if (!authed && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
+    if (!loading && !authed && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
       navigate('/login')
     }
-  }, [path, authed])
+  }, [path, authed, loading])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-  }, [path])
+  }, [rawPath])
 
   if (path === '/kiosk') return <Kiosk />
   if (path === '/login') return <Login />
   if (path === '/verify') return <Verify />
-  if (path === '/days') return <Days mode="onboarding" />
-  if (path === '/welcome') return <Welcome />
 
   if (!authed) return <Login />
 
+  if (path === '/days') return <Days mode="onboarding" />
+  if (path === '/welcome') return <Welcome />
   if (path === '/home' || path === '/') return <Home />
   if (path === '/scan') return <Scanner mode="in" />
   if (path === '/scan/out') return <Scanner mode="out" />
@@ -115,12 +139,16 @@ function Screens() {
     return <Person id={path.split('/')[3]} />
   }
 
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    return <AdminDashboard />
+  }
+
   return (
     <div className="phone">
       <div className="phone__body empty" style={{ paddingTop: 120 }}>
         <Icon name="alert" size={32} />
         <div className="empty__title">This page doesn't exist</div>
-        <div className="empty__body">The demo has no screen at this address.</div>
+        <div className="empty__body">There is no screen at this address.</div>
         <button className="btn btn--primary mt-16" onClick={() => navigate('/home')}>
           Go home
         </button>

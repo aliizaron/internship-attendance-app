@@ -1,23 +1,84 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Empty, Field, PhoneShell, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
-import { shortDate } from '../lib/format.js'
+import { iso, parseISO, shortDate } from '../lib/format.js'
 
 const TYPES = [
   ['Correction', 'Fix a time that is wrong or missing'],
   ['Leave', 'Ask for an excused day'],
 ]
 
+const STATUS_META = {
+  open: { badge: 'held', icon: 'clock', label: 'Waiting on supervisor' },
+  approved: { badge: 'present', icon: 'check', label: 'Approved' },
+  rejected: { badge: 'absent', icon: 'x', label: 'Rejected' },
+  withdrawn: { badge: 'manual', icon: 'minusCircle', label: 'Withdrawn' },
+  resolved: { badge: 'present', icon: 'check', label: 'Resolved' },
+}
+
+function readHashParams() {
+  const hash = window.location.hash || ''
+  const qIdx = hash.indexOf('?')
+  return new URLSearchParams(qIdx >= 0 ? hash.slice(qIdx + 1) : '')
+}
+
+function formatReqDate(d) {
+  if (!d) return '—'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    return shortDate(parseISO(d))
+  }
+  return d
+}
+
 export function Requests() {
   const store = useStore()
   const [tab, setTab] = useState('open')
-  const [composing, setComposing] = useState(false)
+  const [composing, setComposing] = useState(() => {
+    const p = readHashParams()
+    return p.get('new') === '1' || Boolean(p.get('date'))
+  })
+  const [prefillDate, setPrefillDate] = useState(() => readHashParams().get('date') || '')
+  const [withdrawingId, setWithdrawingId] = useState(null)
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const p = readHashParams()
+      const dateParam = p.get('date') || ''
+      if (p.get('new') === '1' || dateParam) {
+        setPrefillDate(dateParam)
+        setComposing(true)
+      }
+    }
+    syncFromHash()
+    window.addEventListener('hashchange', syncFromHash)
+    return () => window.removeEventListener('hashchange', syncFromHash)
+  }, [])
 
   const items = store.requests.filter((r) =>
     tab === 'open' ? r.status === 'open' : r.status !== 'open',
   )
+
+  const closeComposer = () => {
+    setComposing(false)
+    setPrefillDate('')
+    if (window.location.hash.includes('?')) {
+      navigate('/requests')
+    }
+  }
+
+  const handleWithdraw = async (id) => {
+    if (withdrawingId) return
+    setWithdrawingId(id)
+    try {
+      await store.withdrawRequest(id)
+    } catch (err) {
+      store.showToast(err?.message || 'Could not withdraw request')
+    } finally {
+      setWithdrawingId(null)
+    }
+  }
 
   return (
     <PhoneShell>
@@ -26,7 +87,14 @@ export function Requests() {
           <h1 className="page-title">Requests</h1>
           <div className="caption muted">Corrections and leave</div>
         </div>
-        <button className="btn btn--icon" onClick={() => setComposing(true)} aria-label="New request">
+        <button
+          className="btn btn--icon"
+          onClick={() => {
+            setPrefillDate('')
+            setComposing(true)
+          }}
+          aria-label="New request"
+        >
           <Icon name="plus" size={22} />
         </button>
       </div>
@@ -56,31 +124,62 @@ export function Requests() {
           />
         ) : (
           <div className="stack stack-12">
-            {items.map((r) => (
-              <div className="card card--flat" key={r.id}>
-                <div className="row between mb-8">
-                  <span className="eyebrow">{r.type}</span>
-                  <span className="caption muted mono">{r.date}</span>
-                </div>
-                <div className="subheading" style={{ fontSize: 17 }}>
-                  {r.detail}
-                </div>
-                <p className="body muted mt-4">{r.note}</p>
-                <div className="row between mt-12">
-                  <span
-                    className={`badge badge--${r.status === 'open' ? 'held' : 'present'}`}
-                  >
-                    <Icon name={r.status === 'open' ? 'clock' : 'check'} size={12} strokeWidth={2.2} />
-                    {r.status === 'open' ? 'Waiting on supervisor' : 'Resolved'}
-                  </span>
-                  {r.status === 'open' && (
-                    <button className="text-btn" onClick={() => store.showToast('Request withdrawn')}>
-                      Withdraw
-                    </button>
+            {items.map((r) => {
+              const statusKey = (r.status || 'open').toLowerCase()
+              const meta = STATUS_META[statusKey] || STATUS_META.resolved
+              const decisionReason =
+                r.decisionReason ||
+                r.supervisorReason ||
+                r.decisionNote ||
+                r.resolutionNote ||
+                r.adminNote ||
+                ''
+
+              return (
+                <div className="card card--flat" key={r.id}>
+                  <div className="row between mb-8">
+                    <span className="eyebrow">{r.type}</span>
+                    <span className="caption muted mono">
+                      {formatReqDate(r.date)}
+                      {r.time ? ` · ${r.time}` : ''}
+                    </span>
+                  </div>
+                  <div className="subheading" style={{ fontSize: 17 }}>
+                    {r.detail}
+                  </div>
+                  <p className="body muted mt-4">{r.note}</p>
+
+                  {statusKey !== 'open' && decisionReason && (
+                    <div
+                      className={`inline-note mt-12 ${
+                        statusKey === 'rejected' ? 'inline-note--error' : 'inline-note--info'
+                      }`}
+                    >
+                      <Icon name={statusKey === 'rejected' ? 'alert' : 'info'} size={15} />
+                      <span>
+                        <strong>Supervisor:</strong> {decisionReason}
+                      </span>
+                    </div>
                   )}
+
+                  <div className="row between mt-12">
+                    <span className={`badge badge--${meta.badge}`}>
+                      <Icon name={meta.icon} size={12} strokeWidth={2.2} />
+                      {meta.label}
+                    </span>
+                    {statusKey === 'open' && (
+                      <button
+                        className="text-btn"
+                        disabled={withdrawingId === r.id}
+                        onClick={() => handleWithdraw(r.id)}
+                      >
+                        {withdrawingId === r.id ? 'Withdrawing…' : 'Withdraw'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
 
@@ -92,11 +191,12 @@ export function Requests() {
 
       {composing && (
         <NewRequest
-          onClose={() => setComposing(false)}
-          onSubmit={(req) => {
-            store.addRequest(req)
-            setComposing(false)
-            navigate('/requests')
+          initialDate={prefillDate}
+          onClose={closeComposer}
+          onSubmit={async (req) => {
+            await store.addRequest(req)
+            closeComposer()
+            setTab('open')
           }}
         />
       )}
@@ -104,34 +204,58 @@ export function Requests() {
   )
 }
 
-function NewRequest({ onClose, onSubmit }) {
-  const { now } = useStore()
+function NewRequest({ initialDate, onClose, onSubmit }) {
+  const { now, showToast } = useStore()
   const [type, setType] = useState('Correction')
-  const [date, setDate] = useState(shortDate(now))
+  const [date, setDate] = useState(() =>
+    /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : iso(now),
+  )
   const [detail, setDetail] = useState('Missing check-out')
+  const [timeVal, setTimeVal] = useState('17:00')
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const submit = () => {
+  useEffect(() => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
+      setDate(initialDate)
+    }
+  }, [initialDate])
+
+  const submit = async () => {
+    if (!date) {
+      setError('Pick the date for this request.')
+      return
+    }
     if (reason.trim().length < 8) {
       setError('Add a short reason, at least a sentence.')
       return
     }
     setBusy(true)
-    setTimeout(() => {
+    try {
+      await onSubmit({
+        type,
+        date,
+        time: type === 'Correction' && timeVal ? timeVal : undefined,
+        detail,
+        note: reason.trim(),
+      })
+    } catch (err) {
+      const msg = err?.message || 'Could not send request'
+      setError(msg)
+      showToast(msg)
+    } finally {
       setBusy(false)
-      onSubmit({ type, date, detail, note: reason.trim() })
-    }, 500)
+    }
   }
 
   return (
     <Sheet
       title="New request"
-      onClose={onClose}
+      onClose={() => !busy && onClose()}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button onClick={submit} loading={busy}>
@@ -147,10 +271,16 @@ function NewRequest({ onClose, onSubmit }) {
             {TYPES.map(([value, label]) => (
               <button
                 key={value}
+                type="button"
                 className={type === value ? 'is-active' : ''}
                 onClick={() => {
                   setType(value)
-                  setDetail(value === 'Leave' ? 'Full day' : 'Missing check-out')
+                  if (value === 'Leave') {
+                    setDetail('Full day')
+                  } else {
+                    setDetail('Missing check-out')
+                    setTimeVal('17:00')
+                  }
                 }}
                 title={label}
               >
@@ -160,22 +290,51 @@ function NewRequest({ onClose, onSubmit }) {
           </div>
         </div>
 
-        <Field label="Date" id="req-date">
-          <input
-            id="req-date"
-            className="input"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            placeholder="Thu 4 Dec"
-          />
-        </Field>
+        <div className="row row-12" style={{ alignItems: 'flex-start' }}>
+          <div style={{ flex: 1 }}>
+            <Field label="Date" id="req-date">
+              <input
+                id="req-date"
+                type="date"
+                className="input mono"
+                value={date}
+                max={iso(now)}
+                onChange={(e) => {
+                  setDate(e.target.value)
+                  setError('')
+                }}
+              />
+            </Field>
+          </div>
+          {type === 'Correction' && (
+            <div style={{ flex: 1 }}>
+              <Field label="Expected time" id="req-time">
+                <input
+                  id="req-time"
+                  type="time"
+                  className="input mono"
+                  value={timeVal}
+                  onChange={(e) => setTimeVal(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+        </div>
 
         <Field label="What is wrong" id="req-detail">
           <select
             id="req-detail"
             className="select"
             value={detail}
-            onChange={(e) => setDetail(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value
+              setDetail(val)
+              if (val === 'Missing check-in' || val === 'Marked late by mistake') {
+                setTimeVal('08:00')
+              } else if (val === 'Missing check-out') {
+                setTimeVal('17:00')
+              }
+            }}
           >
             {type === 'Leave' ? (
               <>

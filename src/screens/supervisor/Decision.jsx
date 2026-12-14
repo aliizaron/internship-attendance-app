@@ -22,11 +22,15 @@ export function Decision({ item, onClose, onDone }) {
   const [decision, setDecision] = useState('approve')
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
+  const [correctedTime, setCorrectedTime] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
 
   const reasons = decision === 'approve' ? APPROVE_REASONS : REJECT_REASONS
+  const showCorrectedTime =
+    decision === 'approve' &&
+    /missing check-?out|wrong time/i.test(`${item.issue || ''} ${item.type || ''}`)
 
   useEffect(() => {
     setReason('')
@@ -42,8 +46,8 @@ export function Decision({ item, onClose, onDone }) {
     setBusy(true)
     setTimeout(() => {
       setBusy(false)
-      onDone(decision === 'approve', reason, note)
-    }, 550)
+      onDone(decision === 'approve', reason, note, correctedTime || undefined)
+    }, 350)
   }
 
   const close = () => {
@@ -74,14 +78,16 @@ export function Decision({ item, onClose, onDone }) {
         <div className="context-block">
           <div className="row between">
             <span className="strong">{item.name}</span>
-            <span className="caption muted">Lagos Main</span>
+            <span className="caption muted">{item.campus || 'Lagos Main'}</span>
           </div>
           <div className="body" style={{ fontSize: 14 }}>
             Requested: <span className="strong">{item.requested}</span>
           </div>
-          <p className="caption muted" style={{ borderLeft: '2px solid var(--line-strong)', paddingLeft: 10 }}>
-            “{item.reason}”
-          </p>
+          {item.reason && (
+            <p className="caption muted" style={{ borderLeft: '2px solid var(--line-strong)', paddingLeft: 10 }}>
+              “{item.reason}”
+            </p>
+          )}
         </div>
 
         <div className="field">
@@ -110,7 +116,12 @@ export function Decision({ item, onClose, onDone }) {
           </div>
         </div>
 
-        <Field label="Reason" id="decision-reason" error={error} hint="Kept in the audit trail. Never shown to the internee verbatim.">
+        <Field
+          label="Reason"
+          id="decision-reason"
+          error={error}
+          hint="Kept in the audit trail. Never shown to the internee verbatim."
+        >
           <select
             id="decision-reason"
             className="select"
@@ -130,6 +141,25 @@ export function Decision({ item, onClose, onDone }) {
             ))}
           </select>
         </Field>
+
+        {showCorrectedTime && (
+          <Field
+            label="Corrected time (optional)"
+            id="decision-corrected-time"
+            hint="Optional verified time to apply to the attendance record."
+          >
+            <input
+              id="decision-corrected-time"
+              type="time"
+              className="input mono"
+              value={correctedTime}
+              onChange={(e) => {
+                setCorrectedTime(e.target.value)
+                setDirty(true)
+              }}
+            />
+          </Field>
+        )}
 
         <Field label="Note (optional)" id="decision-note" hint={`${note.length} / 200`}>
           <textarea
