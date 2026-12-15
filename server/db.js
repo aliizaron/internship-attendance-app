@@ -45,6 +45,7 @@ export const DEFAULT_SYSTEM_CONFIG = {
   dailyDigestTime: '18:00',
   middayPingEnabled: false,
   crossMidnight: false,
+  selfRegistrationEnabled: false,
   attendanceRetentionDays: 365,
   evidenceRetentionDays: 90,
   privacyNoticeVersion: 'v1.0',
@@ -699,191 +700,41 @@ export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date())
   return { ...session, state: effectiveState, effectiveState }
 }
 
-function buildStaffUsers(nowISO) {
-  return [
-    {
-      id: 'u-superadmin',
-      rosterId: null,
-      email: 'superadmin@ias.org',
-      name: 'Amara Kigozi',
-      firstName: 'Amara',
-      initials: 'AK',
-      role: 'super_admin',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Executive Governance',
-      phone: '+256 772 100 0100',
-      studentRef: null,
-      cohortId: null,
-      device: 'MacBook Pro · Chrome',
-      deviceId: 'dev-mbp-ak',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-01-10',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-01-10',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-    {
-      id: 'u-supervisor',
-      rosterId: null,
-      email: 'supervisor@ias.org',
-      name: 'Peter Okello',
-      firstName: 'Peter',
-      initials: 'PO',
-      role: 'supervisor',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Programme Operations',
-      phone: '+256 772 100 0101',
-      studentRef: null,
-      cohortId: null,
-      device: 'iPhone 15 · iOS 18',
-      deviceId: 'dev-iphone-15-po',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-09-01',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-09-01',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-    {
-      id: 'u-campus-admin',
-      rosterId: null,
-      email: 'campusadmin@ias.org',
-      name: 'Sarah Namukasa',
-      firstName: 'Sarah',
-      initials: 'SN',
-      role: 'campus_admin',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Campus Administration',
-      phone: '+256 772 100 0102',
-      studentRef: null,
-      cohortId: null,
-      device: 'MacBook Air · Chrome',
-      deviceId: 'dev-mba-sn',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-09-01',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-09-01',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-    {
-      id: 'u-admin',
-      rosterId: null,
-      email: 'admin@ias.org',
-      name: 'David Mugisha',
-      firstName: 'David',
-      initials: 'DM',
-      role: 'programme_admin',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Administration',
-      phone: '+256 772 100 0103',
-      studentRef: null,
-      cohortId: null,
-      device: 'MacBook Pro · Chrome',
-      deviceId: 'dev-mbp-dm',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-01-15',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-01-15',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-    {
-      id: 'u-auditor',
-      rosterId: null,
-      email: 'auditor@ias.org',
-      name: 'Grace Nakato',
-      firstName: 'Grace',
-      initials: 'GN',
-      role: 'auditor',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Risk & Compliance',
-      phone: '+256 772 100 0104',
-      studentRef: null,
-      cohortId: null,
-      device: 'ThinkPad · Firefox',
-      deviceId: 'dev-tp-gn',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-06-01',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-06-01',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-    {
-      id: 'u-kiosk',
-      rosterId: null,
-      email: 'kiosk@ias.org',
-      name: 'Kampala Central Kiosk',
-      firstName: 'Kiosk',
-      initials: 'KK',
-      role: 'kiosk',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      programme: 'Kiosk Terminal',
-      phone: null,
-      studentRef: null,
-      cohortId: null,
-      device: 'Lobby Display Terminal',
-      deviceId: 'dev-kiosk-kampala-central',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-09-01',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-      onboarded: true,
-      startedAt: '2025-09-01',
-      endedAt: null,
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: nowISO,
-      notificationPrefs: { muteReminders: false },
-      status: 'active',
-    },
-  ]
+function buildSuperAdminUser(nowISO) {
+  return {
+    id: 'u-superadmin',
+    rosterId: null,
+    email: 'superadmin@ias.org',
+    name: 'Amara Kigozi',
+    firstName: 'Amara',
+    initials: 'AK',
+    role: 'super_admin',
+    campus: 'Kampala Central',
+    campusId: 'kampala-central',
+    programme: 'Executive Governance',
+    phone: '+256 772 100 0100',
+    studentRef: null,
+    cohortId: null,
+    device: 'MacBook Pro · Chrome',
+    deviceId: 'dev-mbp-ak',
+    deviceApproved: true,
+    deviceApprovedAt: '2025-01-10',
+    deviceRemovalRequested: false,
+    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+    onboarded: true,
+    startedAt: '2025-01-10',
+    endedAt: null,
+    emailVerified: true,
+    consentVersion: 'v1.0',
+    consentAcceptedAt: nowISO,
+    notificationPrefs: { muteReminders: false },
+    status: 'active',
+  }
 }
 
 export function createSeedDatabase(now = new Date()) {
   const todayISO = isoDate(now)
   const nowISO = now.toISOString()
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  const yesterdayISO = isoDate(yesterday)
   const jinjaLastSeen = new Date(now.getTime() - 38 * 60 * 1000)
 
   const campuses = [
@@ -967,7 +818,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'admin@ias.org',
+      createdBy: 'superadmin@ias.org',
     },
     {
       id: 'hol-boxing-2026',
@@ -977,332 +828,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'admin@ias.org',
-    },
-  ]
-
-  const users = []
-  const roster = []
-  const todayByUser = {}
-  const recordsByUser = {}
-  const scheduleVersionsByUser = {}
-  const checkEvents = []
-
-  ROSTER_PEOPLE.forEach(([name, programme, statusIndex, campus, campusId, days, email], i) => {
-    const personId = 'p' + i
-    const userId = i === 0 ? 'u-attendee' : `u-${personId}`
-    const isPrimaryAttendee = i === 0
-    const h = hashStr(name)
-    const late = statusIndex === 3
-    const absent = statusIndex === 2
-    const manual = statusIndex === 1
-    const inMin = late ? 9 * 60 + 6 + (h % 18) : 7 * 60 + 48 + (h % 15)
-    const inTime = isPrimaryAttendee || absent ? null : timeStr(Math.floor(inMin / 60), inMin % 60)
-    const outTime =
-      isPrimaryAttendee || absent || FLAGS[i] === 'missing-checkout'
-        ? null
-        : timeStr(16, 20 + (h % 30))
-
-    const deviceApproved = i !== 9
-    const deviceLabel =
-      i === 9
-        ? 'Pixel 7a · Android 15 (new)'
-        : isPrimaryAttendee
-          ? 'Pixel 7a · Android 15'
-          : 'Android / iOS Handset'
-    const phone = `+256 772 ${String(200 + i).padStart(3, '0')} ${String(1010 + i * 37).padStart(4, '0')}`
-    const studentRef = `IAS-2026-${String(i + 1).padStart(4, '0')}`
-    const cohortId = campusId === 'entebbe-hub' ? 'cohort-entebbe-2026-q4' : 'cohort-2026-q4'
-
-    users.push({
-      id: userId,
-      rosterId: personId,
-      email,
-      name,
-      firstName: name.split(' ')[0],
-      initials: initialsOf(name),
-      role: 'internee',
-      campus,
-      campusId,
-      programme,
-      phone,
-      studentRef,
-      cohortId,
-      device: deviceLabel,
-      deviceId: isPrimaryAttendee ? 'dev-pixel-7a-ds' : `dev-${personId}`,
-      deviceApproved,
-      deviceApprovedAt: deviceApproved ? '2026-10-06' : null,
-      deviceRemovalRequested: false,
-      days: [...days],
-      onboarded: isPrimaryAttendee ? false : true,
-      startedAt: '2026-10-06',
-      endedAt: '2027-03-31',
-      emailVerified: true,
-      consentVersion: 'v1.0',
-      consentAcceptedAt: '2026-10-06T08:00:00.000Z',
-      notificationPrefs: { muteReminders: false },
-      pendingSchedule: null,
-      status: 'active',
-    })
-
-    const rosterStatus = isPrimaryAttendee ? 'absent' : absent ? 'absent' : late ? 'late' : 'present'
-    const rosterMethod = isPrimaryAttendee || absent ? null : manual ? 'Manual' : METHODS[i]
-
-    roster.push({
-      id: personId,
-      userId,
-      name,
-      email,
-      phone,
-      studentRef,
-      cohortId,
-      programme,
-      campus,
-      campusId,
-      initials: initialsOf(name),
-      status: rosterStatus,
-      in: inTime,
-      out: outTime,
-      method: rosterMethod,
-      flag: FLAGS[i] || '',
-      held: false,
-      days: [...days],
-      device: deviceLabel,
-      deviceApproved,
-      startedAt: '2026-10-06',
-      endedAt: '2027-03-31',
-    })
-
-    todayByUser[userId] = isPrimaryAttendee
-      ? { date: todayISO, status: 'none', in: null, out: null, late: false, campus, method: null }
-      : {
-          date: todayISO,
-          status: absent ? 'none' : outTime ? 'out' : 'in',
-          in: inTime,
-          out: outTime,
-          late,
-          campus,
-          method: rosterMethod,
-        }
-
-    recordsByUser[userId] = seedRecords(days, now, campus, isPrimaryAttendee ? '' : `-${personId}`)
-    if (!isPrimaryAttendee && !absent) {
-      recordsByUser[userId].push({
-        date: todayISO,
-        in: inTime,
-        out: outTime,
-        status: late ? 'late' : 'present',
-        campus,
-        method: rosterMethod === 'Manual' ? 'Manual' : 'QR scan',
-      })
-      checkEvents.push({
-        id: `ce-seed-${personId}-in`,
-        userId,
-        personId,
-        date: todayISO,
-        mode: 'in',
-        method: rosterMethod === 'Manual' ? 'Manual' : 'QR scan',
-        site: campusId,
-        campus,
-        deviceId: `dev-${personId}`,
-        snapshot_name: name,
-        snapshot_campus: campus,
-        snapshot_phone: phone,
-        clientTime: `${todayISO}T${inTime}:00.000Z`,
-        serverTime: `${todayISO}T${inTime}:04.000Z`,
-        atTime: inTime,
-        processingSeconds: 10 + (i % 7),
-        riskScore: i === 9 ? 40 : 0,
-        flags: i === 9 ? ['new_device'] : [],
-        outcome: 'check-in',
-        ip: '10.0.1.1',
-      })
-    }
-
-    scheduleVersionsByUser[userId] = isPrimaryAttendee
-      ? [
-          {
-            id: 'sv-2',
-            days: ['Mon', 'Thu'],
-            effectiveFrom: '2026-12-01',
-            label: '1 Dec 2026',
-            status: 'Active',
-            createdAt: '2026-11-28T10:00:00.000Z',
-            createdBy: email,
-          },
-          {
-            id: 'sv-1',
-            days: ['Mon', 'Wed', 'Fri'],
-            effectiveFrom: '2026-10-06',
-            label: '6 Oct 2026',
-            status: 'Superseded',
-            createdAt: '2026-10-06T08:00:00.000Z',
-            createdBy: email,
-          },
-        ]
-      : [
-          {
-            id: `sv-${personId}-1`,
-            days: [...days],
-            effectiveFrom: '2026-10-06',
-            label: '6 Oct 2026',
-            status: 'Active',
-            createdAt: '2026-10-06T08:00:00.000Z',
-            createdBy: email,
-          },
-        ]
-  })
-
-  users.push(...buildStaffUsers(nowISO))
-
-  const requests = [
-    {
-      id: 'r1',
-      userId: 'u-attendee',
-      personId: 'p0',
-      name: 'Daniel Ssemakula',
-      initials: 'DS',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      type: 'Correction',
-      date: 'Mon 7 Dec',
-      isoDate: '2026-12-07',
-      detail: 'Missing check-out',
-      status: 'open',
-      note: 'Left early for a hospital appointment.',
-      createdAt: '2026-12-07T16:00:00.000Z',
-      queueId: null,
-    },
-    {
-      id: 'r2',
-      userId: 'u-attendee',
-      personId: 'p0',
-      name: 'Daniel Ssemakula',
-      initials: 'DS',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      type: 'Leave',
-      date: 'Thu 17 Dec',
-      isoDate: '2026-12-17',
-      detail: 'Full day',
-      status: 'resolved',
-      note: 'Approved by supervisor.',
-      createdAt: '2026-12-05T10:30:00.000Z',
-      queueId: null,
-    },
-    {
-      id: 'r-q1',
-      userId: 'u-p5',
-      personId: 'p5',
-      name: 'Ritah Apili',
-      initials: 'RA',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      type: 'Correction',
-      date: formatShortDate(yesterday),
-      isoDate: yesterdayISO,
-      detail: 'Missing check-out',
-      status: 'open',
-      note: 'Left site for a client visit and forgot to check out.',
-      createdAt: nowISO,
-      queueId: 'q1',
-    },
-    {
-      id: 'r-q2',
-      userId: 'u-p9',
-      personId: 'p9',
-      name: 'Rebecca Akello',
-      initials: 'RA',
-      campus: 'Jinja Field Campus',
-      campusId: 'jinja-campus',
-      type: 'Device',
-      date: formatShortDate(now),
-      isoDate: todayISO,
-      detail: 'New device',
-      status: 'open',
-      note: 'My old phone broke. Same person, new handset.',
-      createdAt: nowISO,
-      queueId: 'q2',
-    },
-    {
-      id: 'r-q3',
-      userId: 'u-p2',
-      personId: 'p2',
-      name: 'Ivan Kato',
-      initials: 'IK',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      type: 'Correction',
-      date: formatShortDate(now),
-      isoDate: todayISO,
-      detail: 'Marked late by mistake',
-      status: 'open',
-      note: 'Taxi broke down. I was at my desk by 08:25 but my phone had died.',
-      createdAt: nowISO,
-      queueId: 'q3',
-    },
-  ]
-
-  const queue = [
-    {
-      id: 'q1',
-      requestId: 'r-q1',
-      personId: 'p5',
-      userId: 'u-p5',
-      name: 'Ritah Apili',
-      initials: 'RA',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      category: 'Missing check-out',
-      issue: 'Missing check-out',
-      requested: 'Fix check-out · yesterday 17:40',
-      reason: 'Left site for a client visit and forgot to check out.',
-      requestType: 'Correction',
-      targetDate: yesterdayISO,
-      correctedOut: '17:40',
-      status: 'pending',
-      createdAt: nowISO,
-    },
-    {
-      id: 'q2',
-      requestId: 'r-q2',
-      personId: 'p9',
-      userId: 'u-p9',
-      name: 'Rebecca Akello',
-      initials: 'RA',
-      campus: 'Jinja Field Campus',
-      campusId: 'jinja-campus',
-      category: 'New device',
-      issue: 'New device',
-      requested: 'Approve device · Pixel 7a',
-      reason: 'My old phone broke. Same person, new handset.',
-      requestType: 'Device',
-      pendingDeviceId: 'dev-p9-pixel7a-new',
-      pendingDeviceLabel: 'Pixel 7a · Android 15 (new)',
-      riskScore: 40,
-      flags: ['new_device'],
-      targetDate: todayISO,
-      status: 'pending',
-      createdAt: nowISO,
-    },
-    {
-      id: 'q3',
-      requestId: 'r-q3',
-      personId: 'p2',
-      userId: 'u-p2',
-      name: 'Ivan Kato',
-      initials: 'IK',
-      campus: 'Kampala Central',
-      campusId: 'kampala-central',
-      category: 'Late',
-      issue: 'Late by 34 min',
-      requested: 'Present instead of Late · today 09:04',
-      reason: 'Taxi broke down. I was at my desk by 08:25 but my phone had died.',
-      requestType: 'Correction',
-      targetDate: todayISO,
-      correctedIn: '08:10',
-      status: 'pending',
-      createdAt: nowISO,
+      createdBy: 'superadmin@ias.org',
     },
   ]
 
@@ -1342,74 +868,6 @@ export function createSeedDatabase(now = new Date()) {
     },
   }
 
-  const flags = [
-    {
-      id: 'flg-seed-1',
-      queueId: 'q2',
-      personId: 'p9',
-      userId: 'u-p9',
-      name: 'Rebecca Akello',
-      campus: 'Jinja Field Campus',
-      campusId: 'jinja-campus',
-      severity: 'medium',
-      riskScore: 40,
-      flags: ['new_device'],
-      reason: 'Unrecognized device submitted during morning check-in',
-      status: 'open',
-      createdAt: nowISO,
-    },
-  ]
-
-  const notifications = [
-    {
-      id: 'notif-seed-jinja',
-      userId: null,
-      targetRoles: ['supervisor', 'campus_admin', 'programme_admin', 'super_admin'],
-      campusId: 'jinja-campus',
-      type: 'kiosk_offline',
-      title: 'Kiosk offline: Jinja Field Campus',
-      body: 'No heartbeat received for 38 minutes. Switched to offline failover.',
-      message: 'No heartbeat received for 38 minutes. Switched to offline failover.',
-      to: '/supervisor/display',
-      read: false,
-      readAt: null,
-      createdAt: nowISO,
-    },
-    {
-      id: 'notif-seed-queue',
-      userId: null,
-      targetRoles: ['supervisor', 'campus_admin', 'super_admin'],
-      campusId: 'kampala-central',
-      type: 'queue_alert',
-      title: '3 pending exceptions at Kampala Central',
-      body: 'Review missing check-out, new device approval, and late correction.',
-      message: 'Review missing check-out, new device approval, and late correction.',
-      to: '/supervisor/exceptions',
-      read: false,
-      readAt: null,
-      createdAt: nowISO,
-    },
-  ]
-
-  const drills = [
-    {
-      id: 'drill-seed-1',
-      backupRef: 'ias-backup-2026-12-01.json',
-      outcome: 'passed',
-      recoveryTimeMinutes: 4,
-      notes: 'Quarterly disaster recovery verification drill — JSON & audit hash chain verified.',
-      integrityValid: true,
-      executedBy: 'admin@ias.org',
-      executedAt: '2026-12-01T10:00:00.000Z',
-    },
-  ]
-
-  const satisfactionRatings = [
-    { id: 'sat-1', userId: 'u-p1', campusId: 'kampala-central', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
-    { id: 'sat-2', userId: 'u-p6', campusId: 'entebbe-hub', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
-    { id: 'sat-3', userId: 'u-p8', campusId: 'jinja-campus', rating: 5, comment: 'Clear schedule tracker.', createdAt: nowISO },
-  ]
-
   const db = {
     meta: {
       version: 2,
@@ -1426,24 +884,25 @@ export function createSeedDatabase(now = new Date()) {
     kioskTokenRedemptions: [],
     idempotencyKeys: [],
     rateLimits: { otp: {}, scan: {} },
-    users,
-    roster,
-    todayByUser,
-    recordsByUser,
-    scheduleVersionsByUser,
-    checkEvents,
-    requests,
-    queue,
+    users: [buildSuperAdminUser(nowISO)],
+    roster: [],
+    todayByUser: {},
+    recordsByUser: {},
+    scheduleVersionsByUser: {},
+    checkEvents: [],
+    requests: [],
+    queue: [],
     decisions: [],
     displays,
     offlineQueue: [],
     otpChallenges: {},
-    notifications,
-    flags,
-    drills,
+    notifications: [],
+    flags: [],
+    drills: [],
     retentionRuns: [],
-    satisfactionRatings,
-    logbooks: buildSeedLogbooks(now),
+    satisfactionRatings: [],
+    logbooks: [],
+    events: [],
     breaksByUser: {},
     certificates: [],
     webhooks: [],
@@ -1453,19 +912,6 @@ export function createSeedDatabase(now = new Date()) {
   getOrCreateSession(db, 'kampala-central', todayISO, now)
   getOrCreateSession(db, 'entebbe-hub', todayISO, now)
   getOrCreateSession(db, 'jinja-campus', todayISO, now)
-
-  appendAuditLog(db, {
-    actorId: 'system',
-    actorEmail: 'system@ias.org',
-    actorRole: 'system',
-    action: 'system.seeded',
-    category: 'System',
-    targetType: 'database',
-    targetId: 'ias-db',
-    target: 'IAS Database',
-    summary: 'Initialized internship attendance database with 3 campuses, 7 roles, and 10-intern roster',
-    details: { campuses: 3, rosterCount: roster.length, queueCount: queue.length },
-  })
 
   return db
 }
@@ -1491,6 +937,10 @@ export function ensureDbSchema(db) {
       Number(db.systemConfig?.geofenceRadiusMeters) >= 10
         ? Number(db.systemConfig.geofenceRadiusMeters)
         : DEFAULT_SYSTEM_CONFIG.geofenceRadiusMeters,
+    selfRegistrationEnabled:
+      db.systemConfig?.selfRegistrationEnabled === undefined
+        ? DEFAULT_SYSTEM_CONFIG.selfRegistrationEnabled
+        : Boolean(db.systemConfig.selfRegistrationEnabled),
     campusOverrides: { ...(db.systemConfig?.campusOverrides || {}) },
   }
 
@@ -1538,7 +988,7 @@ export function ensureDbSchema(db) {
         campus: 'All campuses',
         type: 'public_holiday',
         createdAt: '2026-10-01T08:00:00.000Z',
-        createdBy: 'admin@ias.org',
+        createdBy: 'superadmin@ias.org',
       },
     ]
   }
@@ -1551,48 +1001,34 @@ export function ensureDbSchema(db) {
   if (!db.rateLimits || typeof db.rateLimits !== 'object') db.rateLimits = { otp: {}, scan: {} }
   if (!db.rateLimits.otp) db.rateLimits.otp = {}
   if (!db.rateLimits.scan) db.rateLimits.scan = {}
+  if (!db.todayByUser || typeof db.todayByUser !== 'object') db.todayByUser = {}
+  if (!db.recordsByUser || typeof db.recordsByUser !== 'object') db.recordsByUser = {}
+  if (!db.scheduleVersionsByUser || typeof db.scheduleVersionsByUser !== 'object') db.scheduleVersionsByUser = {}
   if (!Array.isArray(db.checkEvents)) db.checkEvents = []
+  if (!Array.isArray(db.requests)) db.requests = []
+  if (!Array.isArray(db.queue)) db.queue = []
+  if (!Array.isArray(db.decisions)) db.decisions = []
   if (!Array.isArray(db.notifications)) db.notifications = []
   if (!Array.isArray(db.flags)) db.flags = []
-  if (!Array.isArray(db.drills)) {
-    db.drills = [
-      {
-        id: 'drill-seed-1',
-        backupRef: 'ias-backup-2026-12-01.json',
-        outcome: 'passed',
-        recoveryTimeMinutes: 4,
-        notes: 'Baseline disaster recovery drill verified.',
-        integrityValid: true,
-        executedBy: 'admin@ias.org',
-        executedAt: '2026-12-01T10:00:00.000Z',
-      },
-    ]
-  }
+  if (!Array.isArray(db.drills)) db.drills = []
   if (!Array.isArray(db.retentionRuns)) db.retentionRuns = []
-  if (!Array.isArray(db.logbooks)) db.logbooks = buildSeedLogbooks(now)
+  if (!Array.isArray(db.logbooks)) db.logbooks = []
+  if (!Array.isArray(db.events)) db.events = []
   if (!db.breaksByUser || typeof db.breaksByUser !== 'object') db.breaksByUser = {}
   if (!Array.isArray(db.certificates)) db.certificates = []
   if (!Array.isArray(db.webhooks)) db.webhooks = []
-  if (!Array.isArray(db.satisfactionRatings)) {
-    db.satisfactionRatings = [
-      { id: 'sat-1', userId: 'u-p1', campusId: 'kampala-central', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
-      { id: 'sat-2', userId: 'u-p6', campusId: 'entebbe-hub', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
-    ]
-  }
+  if (!Array.isArray(db.satisfactionRatings)) db.satisfactionRatings = []
 
   if (!Array.isArray(db.users)) db.users = []
   if (!Array.isArray(db.roster)) db.roster = []
 
-  // Ensure staff users for all roles exist and upgrade legacy admin@ias.org to programme_admin
+  // Upgrade legacy admin@ias.org if present; only inject Super Admin when db.users is empty
   const adminUser = db.users.find((u) => u.email?.toLowerCase() === 'admin@ias.org')
   if (adminUser && adminUser.role === 'admin') {
     adminUser.role = 'programme_admin'
   }
-  const staffDefaults = buildStaffUsers(nowISO)
-  for (const staff of staffDefaults) {
-    if (!db.users.some((u) => u.email?.toLowerCase() === staff.email)) {
-      db.users.push(staff)
-    }
+  if (db.users.length === 0) {
+    db.users.push(buildSuperAdminUser(nowISO))
   }
 
   // Enrich user & roster fields

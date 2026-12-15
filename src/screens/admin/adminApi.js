@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS = {
   attendanceRetentionDays: 365,
   evidenceRetentionDays: 90,
   privacyNoticeVersion: 'v2.1',
+  selfRegistrationEnabled: false,
 }
 
 export function getAuthToken(store) {
@@ -193,6 +194,8 @@ export async function saveAdminSettings(payload, store) {
     body: JSON.stringify(payload),
   })
 }
+
+export const updateAdminSettings = saveAdminSettings
 
 export async function fetchCampuses(store) {
   if (typeof api?.getCampuses === 'function') return api.getCampuses()

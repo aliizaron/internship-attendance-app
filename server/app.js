@@ -188,12 +188,8 @@ function provisionUser(
   const todayISO = isoDate(new Date())
   const nowISO = new Date().toISOString()
   const userId = `u-${crypto.randomBytes(4).toString('hex')}`
-  let rosterId = null
-  if (resolvedRole === 'internee') {
-    let idx = db.roster.length
-    while (db.roster.some((r) => r.id === `p${idx}`)) idx++
-    rosterId = `p${idx}`
-  }
+  const rosterId = resolvedRole === 'internee' ? `p-${userId}` : null
+  if (!Array.isArray(db.roster)) db.roster = []
   const initials = initialsOf(displayName)
   const resolvedCohortId =
     cohortId ||
@@ -800,22 +796,31 @@ export function createApp() {
 
   app.get('/api/auth/config', (_req, res) => {
     const db = loadDb()
+    const cfg = getEffectiveConfig(db)
     const googleClientId = getGoogleClientId()
     res.json({
       googleClientId,
       googleEnabled: Boolean(googleClientId),
       googleEmailFallback: !process.env.GOOGLE_CLIENT_ID,
-      registrationEnabled: true,
+      registrationEnabled: Boolean(cfg.selfRegistrationEnabled),
       selfRegistrationRoles: ['internee', 'supervisor'],
       demoMode: false,
       roles: VALID_ROLES,
-      privacyNoticeVersion: db.systemConfig?.privacyNoticeVersion || 'v1.0',
+      privacyNoticeVersion: cfg.privacyNoticeVersion || 'v1.0',
     })
   })
 
   /* ---------------- Authentication ---------------- */
 
   app.post('/api/auth/register', async (req, res) => {
+    const cfg = getEffectiveConfig(loadDb())
+    if (!cfg.selfRegistrationEnabled) {
+      return res.status(403).json({
+        error:
+          'Account creation is restricted. Ask your Super Admin to create your account or enable self-registration.',
+      })
+    }
+
     const {
       name,
       email,
@@ -861,6 +866,15 @@ export function createApp() {
         : 'Data & Analytics'
 
     const result = await withDb((db) => {
+      const dbCfg = getEffectiveConfig(db)
+      if (!dbCfg.selfRegistrationEnabled) {
+        return {
+          errorStatus: 403,
+          error:
+            'Account creation is restricted. Ask your Super Admin to create your account or enable self-registration.',
+        }
+      }
+
       const existing = db.users.find((u) => normalizeEmail(u.email) === normalizedEmail)
       if (existing) {
         return {
@@ -945,9 +959,17 @@ export function createApp() {
     }
 
     const result = await withDb((db) => {
+      const cfg = getEffectiveConfig(db)
       const existing = db.users.find((u) => normalizeEmail(u.email) === profile.email)
       if (existing && (existing.status === 'disabled' || existing.status === 'suspended')) {
         return { errorStatus: 403, error: 'Account is disabled' }
+      }
+      if (!existing && !cfg.selfRegistrationEnabled) {
+        return {
+          errorStatus: 403,
+          error:
+            'No account found for this email. Ask your Super Admin to create your account or enable self-registration.',
+        }
       }
 
       const { user, created } = existing
@@ -998,8 +1020,17 @@ export function createApp() {
       return res.status(400).json({ error: 'Enter a valid email address.' })
     }
 
+    const normalizedEmail = normalizeEmail(email)
     const nowMs = Date.now()
     const outcome = await withDb((db) => {
+      const cfg = getEffectiveConfig(db)
+      const existing = db.users.find((u) => normalizeEmail(u.email) === normalizedEmail)
+      if (!existing && !cfg.selfRegistrationEnabled) {
+        return {
+          errorStatus: 403,
+          error: 'No account found for this email. Ask your Super Admin to create your account.',
+        }
+      }
       const rate = checkOtpRateLimit(db, email, nowMs)
       if (!rate.allowed) {
         appendAuditLog(db, {
@@ -1085,9 +1116,16 @@ export function createApp() {
         return { verification }
       }
 
+      const cfg = getEffectiveConfig(db)
       const existing = db.users.find((u) => normalizeEmail(u.email) === verification.email)
       if (existing && (existing.status === 'disabled' || existing.status === 'suspended')) {
         return { errorStatus: 403, error: 'Account is disabled' }
+      }
+      if (!existing && !cfg.selfRegistrationEnabled) {
+        return {
+          errorStatus: 403,
+          error: 'No account found for this email. Ask your Super Admin to create your account.',
+        }
       }
 
       const { user, created } = existing
@@ -4275,13 +4313,30 @@ export function createApp() {
     requireRole('programme_admin', 'admin', 'campus_admin', 'auditor'),
     (_req, res) => {
       const db = loadDb()
-      res.json({ settings: db.systemConfig || DEFAULT_SYSTEM_CONFIG, ...db.systemConfig })
+      const settings = getEffectiveConfig(db)
+      res.json({ settings, ...settings })
     },
   )
 
   const handleUpdateSettings = async (req, res) => {
     const body = req.body || {}
     const { reason, ...patch } = body
+    const toBool = (val) =>
+      typeof val === 'string' ? val.trim().toLowerCase() === 'true' : Boolean(val)
+
+    if (patch.selfRegistrationEnabled !== undefined) {
+      const currentCfg = getEffectiveConfig(loadDb())
+      const nextSelfReg = toBool(patch.selfRegistrationEnabled)
+      if (
+        nextSelfReg !== Boolean(currentCfg.selfRegistrationEnabled) &&
+        !isSuperAdminRole(req.user.role)
+      ) {
+        return res.status(403).json({
+          error: 'Only a Super Admin can enable or disable self-registration.',
+        })
+      }
+    }
+
     if (!reason || !String(reason).trim()) {
       return res.status(400).json({ error: 'Reason is required when changing system settings.' })
     }
@@ -4318,6 +4373,16 @@ export function createApp() {
 
     const outcome = await withDb((db) => {
       const beforeState = structuredClone(db.systemConfig || DEFAULT_SYSTEM_CONFIG)
+      if (
+        patch.selfRegistrationEnabled !== undefined &&
+        toBool(patch.selfRegistrationEnabled) !== Boolean(beforeState.selfRegistrationEnabled) &&
+        !isSuperAdminRole(req.user.role)
+      ) {
+        return {
+          errorStatus: 403,
+          error: 'Only a Super Admin can enable or disable self-registration.',
+        }
+      }
       const next = { ...beforeState }
 
       for (const key of Object.keys(DEFAULT_SYSTEM_CONFIG)) {
@@ -4326,9 +4391,10 @@ export function createApp() {
           else if (
             key === 'middayPingEnabled' ||
             key === 'crossMidnight' ||
-            key === 'geofenceEnabled'
+            key === 'geofenceEnabled' ||
+            key === 'selfRegistrationEnabled'
           ) {
-            next[key] = Boolean(patch[key])
+            next[key] = toBool(patch[key])
           } else if (key === 'campusOverrides' && typeof patch[key] === 'object' && patch[key] !== null) {
             next.campusOverrides = patch[key]
           } else {
@@ -4413,6 +4479,9 @@ export function createApp() {
       return { settings: next, auditEntry }
     })
 
+    if (outcome?.error) {
+      return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    }
     res.json({ ok: true, settings: outcome.settings, auditEntry: outcome.auditEntry })
   }
 
@@ -5023,6 +5092,8 @@ export function createApp() {
         phone = null,
         studentRef = null,
         cohortId = null,
+        startedAt = null,
+        endedAt = null,
       } = req.body || {}
 
       if (!name || !String(name).trim()) {
@@ -5063,7 +5134,42 @@ export function createApp() {
           studentRef,
           cohortId,
           days: Array.isArray(days) ? days.filter((d) => VALID_SCHEDULE_DAYS.includes(d)) : null,
+          startedAt,
+          endedAt,
         })
+
+        if (user.role === 'internee') {
+          if (!Array.isArray(db.roster)) db.roster = []
+          if (!db.roster.some((r) => r.userId === user.id)) {
+            user.rosterId = user.rosterId || `p-${user.id}`
+            db.roster.push({
+              id: user.rosterId,
+              userId: user.id,
+              name: user.name,
+              email: user.email,
+              phone: user.phone,
+              studentRef: user.studentRef,
+              cohortId: user.cohortId,
+              programme: user.programme,
+              campus: user.campus,
+              campusId: user.campusId,
+              initials: user.initials,
+              status: 'absent',
+              in: null,
+              out: null,
+              method: null,
+              flag: '',
+              held: false,
+              days: Array.isArray(user.days) ? [...user.days] : ['Mon', 'Thu'],
+              device: user.device,
+              deviceApproved: user.deviceApproved,
+              startedAt: user.startedAt,
+              endedAt: user.endedAt,
+            })
+          }
+          if (!db.recordsByUser) db.recordsByUser = {}
+          if (!Array.isArray(db.recordsByUser[user.id])) db.recordsByUser[user.id] = []
+        }
 
         appendAuditLog(db, {
           actorId: req.user.id,

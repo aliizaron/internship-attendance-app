@@ -263,6 +263,7 @@ function createInitialState() {
     authConfig: {
       googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
       googleEnabled: Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID),
+      registrationEnabled: false,
     },
   }
 }
@@ -817,6 +818,7 @@ export function StoreProvider({ children }) {
               ...cfg,
               googleClientId,
               googleEnabled: Boolean(googleClientId),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
             },
             systemConfig: cfg.systemConfig
               ? normalizeSystemConfig(cfg.systemConfig)

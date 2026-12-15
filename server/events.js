@@ -1414,60 +1414,13 @@ export function buildSeedEvents() {
 }
 export function ensureEvents(db) {
   const today = todayIsoDate()
-  if (!Array.isArray(db.events) || db.events.length === 0) {
-    db.events = buildSeedEvents()
+  if (!Array.isArray(db.events)) {
+    db.events = []
     return db.events
   }
 
-  const seedEvents = buildSeedEvents()
-  const seedById = new Map(seedEvents.map((e) => [e.id, e]))
-
   for (const evt of db.events) {
-    const seed = seedById.get(evt.id)
-    const isLegacySeedV1 =
-      seed &&
-      (!evt.schemaVersion ||
-        evt.schemaVersion < 2 ||
-        !evt.intervalConfig ||
-        !Array.isArray(evt.customFields) ||
-        !Array.isArray(evt.staff))
-
-    if (isLegacySeedV1) {
-      evt.schemaVersion = 2
-      evt.startTime = seed.startTime
-      evt.endTime = seed.endTime
-      if (!evt.intervalConfig) {
-        evt.intervalConfig = structuredClone(seed.intervalConfig)
-      }
-      if (!Array.isArray(evt.customFields) || evt.customFields.length === 0) {
-        evt.customFields = structuredClone(seed.customFields)
-      }
-      if (!Array.isArray(evt.staff) || evt.staff.length === 0) {
-        evt.staff = structuredClone(seed.staff)
-      }
-      // Preserve any custom/non-seed attendees while upgrading shared legacy seed attendees to isolated ones
-      const existingAtts = Array.isArray(evt.attendees) ? evt.attendees : []
-      const customAtts = existingAtts.filter((a) => !LEGACY_SEED_ATTENDEE_IDS.has(a.id))
-      const customEmails = new Set(
-        customAtts.map((a) => String(a.email || '').trim().toLowerCase()).filter(Boolean),
-      )
-      const isolatedSeedAtts = structuredClone(seed.attendees).filter(
-        (a) => !customEmails.has(String(a.email || '').trim().toLowerCase()),
-      )
-      evt.attendees = [...customAtts, ...isolatedSeedAtts]
-    }
-
     normalizeEventRecord(evt, today)
-  }
-
-  const existingIds = new Set(db.events.map((e) => e.id))
-  const existingCodes = new Set(db.events.map((e) => String(e.code || '').toUpperCase()))
-  for (const seedEvt of seedEvents) {
-    if (!existingIds.has(seedEvt.id) && !existingCodes.has(String(seedEvt.code || '').toUpperCase())) {
-      db.events.push(seedEvt)
-      existingIds.add(seedEvt.id)
-      existingCodes.add(String(seedEvt.code || '').toUpperCase())
-    }
   }
 
   return db.events

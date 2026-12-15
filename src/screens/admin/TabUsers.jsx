@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Avatar, Badge, Button, Empty, Field, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import {
   ADMIN_ROLES,
   ALL_ROLES,
+  DEFAULT_SETTINGS,
   NON_ADMIN_ROLES,
   PROGRAMMES,
   ROLE_LABELS,
   createUserRecord,
+  fetchAdminSettings,
+  updateAdminSettings,
   updateUserRecord,
 } from './adminApi.js'
 
@@ -36,9 +39,64 @@ function accountStatusMeta(status) {
   return { cls: 'present', label: 'Active' }
 }
 
-export function TabUsers({ users, campuses, cohorts, access, store, onReload }) {
+export function TabUsers({ users, campuses, cohorts, access, store, onReload, settings: settingsProp }) {
   const { isAuditor, isCampusAdmin, isSuperAdmin, canWrite, campusScope } = access
   const assignableRoles = isSuperAdmin ? ALL_ROLES : NON_ADMIN_ROLES
+
+  const [localSettings, setLocalSettings] = useState(settingsProp || DEFAULT_SETTINGS)
+  const [togglingSelfReg, setTogglingSelfReg] = useState(false)
+
+  useEffect(() => {
+    if (!isSuperAdmin) return
+    if (settingsProp) {
+      setLocalSettings(settingsProp)
+      return
+    }
+    let active = true
+    fetchAdminSettings(store)
+      .then((res) => {
+        if (!active || !res) return
+        setLocalSettings(res.settings || res)
+      })
+      .catch(() => {
+        /* fallback to default settings */
+      })
+    return () => {
+      active = false
+    }
+  }, [isSuperAdmin, settingsProp, store])
+
+  const effectiveSettings = settingsProp || localSettings
+  const selfRegEnabled = Boolean(effectiveSettings?.selfRegistrationEnabled)
+
+  const toggleSelfRegistration = async () => {
+    if (!isSuperAdmin || togglingSelfReg) return
+    setTogglingSelfReg(true)
+    try {
+      const nextEnabled = !selfRegEnabled
+      const updated = await updateAdminSettings(
+        {
+          ...effectiveSettings,
+          selfRegistrationEnabled: nextEnabled,
+          reason: 'Super Admin updated self-registration policy',
+        },
+        store,
+      )
+      setLocalSettings(
+        updated?.settings || updated || { ...effectiveSettings, selfRegistrationEnabled: nextEnabled },
+      )
+      store?.showToast?.(
+        nextEnabled
+          ? 'Self-registration enabled for Internees & Supervisors.'
+          : 'Self-registration restricted to Admin-only account creation.',
+      )
+      await onReload?.()
+    } catch (err) {
+      store?.showToast?.(err?.message || 'Could not update self-registration policy')
+    } finally {
+      setTogglingSelfReg(false)
+    }
+  }
 
   const [userQuery, setUserQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
@@ -170,6 +228,36 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
 
   return (
     <div className="stack stack-16">
+      {isSuperAdmin && (
+        <div
+          className="card"
+          data-testid="self-registration-policy-card"
+          style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}
+        >
+          <div className="stack stack-4">
+            <div className="row row-8" style={{ alignItems: 'center' }}>
+              <Icon name="lock" size={16} />
+              <strong>Account Creation &amp; Self-Registration</strong>
+              <Badge status={selfRegEnabled ? 'present' : 'held'}>
+                {selfRegEnabled ? 'Open' : 'Restricted'}
+              </Badge>
+            </div>
+            <div className="caption muted">
+              {selfRegEnabled
+                ? 'Open (Self-registration enabled for Internees & Supervisors)'
+                : 'Restricted (Super Admin / Admins create all accounts)'}
+            </div>
+          </div>
+          <Button
+            variant={selfRegEnabled ? 'secondary' : 'primary'}
+            loading={togglingSelfReg}
+            onClick={toggleSelfRegistration}
+          >
+            {selfRegEnabled ? 'Restrict to Admin-Only' : 'Enable Self-Registration'}
+          </Button>
+        </div>
+      )}
+
       {isSuperAdmin ? (
         <div className="inline-note inline-note--info" data-testid="admin-promotion-banner">
           <Icon name="zap" size={16} />

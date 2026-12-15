@@ -28,35 +28,42 @@ const ROLE_AUTHORITY_GUIDE = [
   {
     role: 'Super Admin',
     email: 'superadmin@ias.org',
-    access: 'Full platform + promote Admins + permit events',
+    access: 'System genesis account — full platform control, creates/promotes Admins & users, permits events, and sets self-registration policy',
     tone: 'var(--teal-600)',
     bg: 'var(--teal-100)',
   },
   {
-    role: 'Programme Admin / Campus Admin',
+    role: 'Programme Admin',
     email: 'admin@ias.org',
-    access: 'Permit events + manage campuses/users',
+    access: 'Permits events, configures programme rules, and manages campuses, cohorts & users',
+    tone: 'var(--ink-800)',
+    bg: '#eef1f3',
+  },
+  {
+    role: 'Campus Admin',
+    email: null,
+    access: 'Manages users, bound devices, and attendance sessions within an assigned campus',
     tone: 'var(--ink-800)',
     bg: '#eef1f3',
   },
   {
     role: 'Supervisor',
     email: 'supervisor@ias.org',
-    access: 'Run sessions & propose events',
+    access: 'Runs live check-in sessions, reviews roster/corrections, and proposes events',
     tone: 'var(--amber-600)',
     bg: 'var(--amber-100)',
   },
   {
     role: 'Auditor',
     email: 'auditor@ias.org',
-    access: 'Read-only compliance & audit logs',
+    access: 'Read-only access to compliance metrics, attendance records, and audit logs',
     tone: 'var(--slate-700)',
     bg: '#eef1f3',
   },
   {
-    role: 'Attendee',
+    role: 'Attendee / Internee',
     email: 'attendee@ias.org',
-    access: 'Check-in, logbook & approved events',
+    access: 'Checks in on bound device, maintains logbook, and joins approved events',
     tone: 'var(--status-present-fg)',
     bg: 'var(--status-present-bg)',
   },
@@ -145,8 +152,16 @@ export function Login() {
   const [guideOpen, setGuideOpen] = useState(true)
   const emailInputRef = useRef(null)
 
+  const registrationEnabled = Boolean(authConfig?.registrationEnabled)
   const googleClientId =
     authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+
+  useEffect(() => {
+    if (!registrationEnabled && mode === 'register') {
+      setMode('signin')
+      setRegError('')
+    }
+  }, [registrationEnabled, mode])
 
   useEffect(() => {
     if (mode !== 'signin' || !googleClientId) return
@@ -285,32 +300,55 @@ export function Login() {
     <div className="auth">
       <Logo />
       <div className="auth__main">
-        <div
-          className="segmented segmented--block"
-          role="tablist"
-          aria-label="Authentication mode"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signin'}
-            className={mode === 'signin' ? 'is-active' : ''}
-            onClick={() => switchMode('signin')}
+        {registrationEnabled ? (
+          <div
+            className="segmented segmented--block"
+            role="tablist"
+            aria-label="Authentication mode"
           >
-            Sign In
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={mode === 'register' ? 'is-active' : ''}
-            onClick={() => switchMode('register')}
-          >
-            Create Account
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signin'}
+              className={mode === 'signin' ? 'is-active' : ''}
+              onClick={() => switchMode('signin')}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              className={mode === 'register' ? 'is-active' : ''}
+              onClick={() => switchMode('register')}
+            >
+              Create Account
+            </button>
+          </div>
+        ) : (
+          <div className="stack stack-8">
+            <div
+              className="segmented segmented--block"
+              role="tablist"
+              aria-label="Authentication mode"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={true}
+                className="is-active"
+                onClick={() => switchMode('signin')}
+              >
+                Sign In
+              </button>
+            </div>
+            <p className="caption muted" style={{ margin: 0, textAlign: 'center' }}>
+              New accounts are created by the Super Admin.
+            </p>
+          </div>
+        )}
 
-        {mode === 'signin' ? (
+        {mode === 'signin' || !registrationEnabled ? (
           <>
             <div className="stack stack-12">
               <h1 className="display-m">Sign in</h1>
@@ -548,12 +586,27 @@ export function Login() {
                 gap: 8,
               }}
             >
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--teal-100)',
+                  color: 'var(--ink-900)',
+                  fontSize: 12,
+                  lineHeight: '17px',
+                }}
+              >
+                <strong>System Genesis:</strong> Starts with <strong>Super Admin</strong> (
+                <span className="mono">superadmin@ias.org</span>), who creates Admins, Supervisors, and Attendees in D3
+                Users &amp; Devices (or enables self-registration).
+              </div>
               <p className="caption muted" style={{ margin: 0, lineHeight: '17px' }}>
-                Each account opens its dedicated portal. Click any system email below to fill Sign In:
+                Each account opens its dedicated portal. Click any seeded email below to fill Sign In:
               </p>
               {ROLE_AUTHORITY_GUIDE.map((item) => (
                 <div
-                  key={item.email}
+                  key={item.role}
                   style={{
                     padding: '8px 10px',
                     borderRadius: 'var(--radius-md)',
@@ -582,28 +635,34 @@ export function Login() {
                     >
                       {item.role}
                     </span>
-                    <button
-                      type="button"
-                      className="mono"
-                      onClick={() => {
-                        setMode('signin')
-                        setEmail(item.email)
-                        setError('')
-                        setTimeout(() => emailInputRef.current?.focus(), 0)
-                      }}
-                      title={`Use ${item.email}`}
-                      style={{
-                        fontSize: 11.5,
-                        color: 'var(--teal-600)',
-                        background: 'var(--white)',
-                        border: '1px solid var(--line-strong)',
-                        borderRadius: 'var(--radius-sm)',
-                        padding: '2px 7px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {item.email}
-                    </button>
+                    {item.email ? (
+                      <button
+                        type="button"
+                        className="mono"
+                        onClick={() => {
+                          setMode('signin')
+                          setEmail(item.email)
+                          setError('')
+                          setTimeout(() => emailInputRef.current?.focus(), 0)
+                        }}
+                        title={`Use ${item.email}`}
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--teal-600)',
+                          background: 'var(--white)',
+                          border: '1px solid var(--line-strong)',
+                          borderRadius: 'var(--radius-sm)',
+                          padding: '2px 7px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {item.email}
+                      </button>
+                    ) : (
+                      <span className="caption muted" style={{ fontSize: 11 }}>
+                        Created by Super Admin
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontSize: 12, lineHeight: '17px', color: 'var(--text-secondary)' }}>
                     {item.access}
