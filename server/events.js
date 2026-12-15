@@ -2513,9 +2513,6 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
-    if (evt.approvalStatus !== 'approved') {
-      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
-    }
 
     const eventRole = getEventRole(req.user, evt)
     if (!EVENT_READ_ROLES.has(eventRole)) {
@@ -2721,9 +2718,6 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
-    if (evt.approvalStatus !== 'approved') {
-      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
-    }
 
     const eventRole = getEventRole(req.user, evt)
     if (!EVENT_READ_ROLES.has(eventRole)) {

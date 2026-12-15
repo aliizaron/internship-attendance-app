@@ -77,7 +77,10 @@ export function TabOverview({
   const [rejectErr, setRejectErr] = useState('')
 
   const pendingEvents = useMemo(
-    () => (Array.isArray(events) ? events : []).filter((e) => e?.status === 'pending_approval'),
+    () =>
+      (Array.isArray(events) ? events : []).filter(
+        (e) => (e?.approvalStatus || e?.status) === 'pending_approval',
+      ),
     [events],
   )
 
