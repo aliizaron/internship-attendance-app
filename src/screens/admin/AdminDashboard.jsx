@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Badge, Button, PageHead } from '../../components/ui.jsx'
+import { Badge, Button, Field, PageHead, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { useRoute } from '../../router.jsx'
 import { AdminShell, getAdminTabs, goToAdminTab, resolveAdminTab } from './AdminShell.jsx'
-import { ADMIN_CAMPUSES } from '../../data/seed.js'
 import {
   DEFAULT_SETTINGS,
   fetchAdminMetrics,
@@ -39,6 +38,12 @@ export function AdminDashboard() {
   const setTab = goToAdminTab
   const [loading, setLoading] = useState(false)
   const [offlineFallback, setOfflineFallback] = useState(false)
+  const [pwModalOpen, setPwModalOpen] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [pwError, setPwError] = useState('')
+  const [pwSaving, setPwSaving] = useState(false)
 
   const [overview, setOverview] = useState(null)
   const [metricsData, setMetricsData] = useState(null)
@@ -115,7 +120,7 @@ export function AdminDashboard() {
 
   // Normalized Campuses (D1 & D2), scoped for campus_admin
   const campuses = useMemo(() => {
-    const raw = campusesData || overview?.campuses || overview?.sites || ADMIN_CAMPUSES
+    const raw = campusesData || overview?.campuses || overview?.sites || []
     const list = raw.map((c) => {
       const expected = c.expected ?? 0
       const present = c.present ?? 0
@@ -167,7 +172,7 @@ export function AdminDashboard() {
           name: p.name,
           email: `${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@example.com`,
           role: 'internee',
-          campus: p.campus || 'Kampala Central Office',
+          campus: p.campus || '',
           programme: p.programme,
           status: 'active',
           device: p.flag === 'device' ? 'Pending handset' : 'Pixel 7a',
@@ -230,6 +235,40 @@ export function AdminDashboard() {
     return metricsData?.metrics || metricsData || overview?.metrics || null
   }, [metricsData, overview])
 
+  const openPwModal = () => {
+    setCurrentPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
+    setPwError('')
+    setPwModalOpen(true)
+  }
+
+  const submitMyPassword = async (e) => {
+    e?.preventDefault()
+    if (newPassword.length < 8) {
+      setPwError('New password must be at least 8 characters.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New passwords do not match.')
+      return
+    }
+    setPwError('')
+    setPwSaving(true)
+    try {
+      await store.changePassword(currentPassword, newPassword)
+      store.showToast('Password updated successfully.')
+      setPwModalOpen(false)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (err) {
+      setPwError(err?.message || 'Could not update password.')
+    } finally {
+      setPwSaving(false)
+    }
+  }
+
   return (
     <AdminShell
       access={access}
@@ -245,6 +284,10 @@ export function AdminDashboard() {
             <Badge status={access.isAuditor ? 'excused' : 'manual'}>
               {access.roleLabel}
             </Badge>
+            <Button variant="secondary" onClick={openPwModal}>
+              <Icon name="lock" size={16} />
+              My Password
+            </Button>
             <Button variant="secondary" onClick={loadAll} loading={loading}>
               <Icon name="refresh" size={16} />
               Refresh
@@ -387,6 +430,76 @@ export function AdminDashboard() {
           store={store}
           onReload={loadAll}
         />
+      )}
+
+      {pwModalOpen && (
+        <Sheet
+          title="My Password"
+          onClose={() => setPwModalOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setPwModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={submitMyPassword} loading={pwSaving}>
+                Save password
+              </Button>
+            </>
+          }
+        >
+          <form className="stack stack-16" onSubmit={submitMyPassword}>
+            <Field
+              label="Current password"
+              id="my-current-password"
+              hint="Leave blank if you are setting a password for the first time."
+            >
+              <input
+                id="my-current-password"
+                type="password"
+                className="input"
+                autoComplete="current-password"
+                placeholder="Enter current password (if set)"
+                value={currentPassword}
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value)
+                  setPwError('')
+                }}
+              />
+            </Field>
+            <Field label="New password (min 8 characters)" id="my-new-password">
+              <input
+                id="my-new-password"
+                type="password"
+                className="input"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                placeholder="At least 8 characters"
+                value={newPassword}
+                onChange={(e) => {
+                  setNewPassword(e.target.value)
+                  setPwError('')
+                }}
+              />
+            </Field>
+            <Field label="Confirm new password" id="my-confirm-password" error={pwError}>
+              <input
+                id="my-confirm-password"
+                type="password"
+                className="input"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                placeholder="Re-enter new password"
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value)
+                  setPwError('')
+                }}
+              />
+            </Field>
+          </form>
+        </Sheet>
       )}
     </AdminShell>
   )

@@ -8,8 +8,6 @@ import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
 
-const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
-
 const STATUS_TABS = [
   { key: 'submitted', label: 'Submitted' },
   { key: 'approved', label: 'Approved' },
@@ -57,12 +55,12 @@ function extractSkills(entry) {
 
 export function LogbookReview() {
   const store = useStore()
-  const { queue = [] } = store
+  const { queue = [], displays = [] } = store
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
-  const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Kampala Central Office'
+  const lockedCampus = profile.campus || ''
+  const isCampusLocked = (role === 'supervisor' || role === 'campus_admin') && Boolean(lockedCampus)
 
   const [statusTab, setStatusTab] = useState('submitted')
   const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
@@ -113,10 +111,23 @@ export function LogbookReview() {
     loadLogbooks()
   }, [loadLogbooks])
 
+  const campusOptions = useMemo(() => {
+    const names = new Set()
+    ;(displays || []).forEach((d) => {
+      const n = d?.name || d?.campus || d?.siteName
+      if (n) names.add(n)
+    })
+    ;(entries || []).forEach((entry) => {
+      const n = entry?.campus || entry?.siteName
+      if (n) names.add(n)
+    })
+    return ['All locations', ...Array.from(names)]
+  }, [displays, entries])
+
   const campusFiltered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return entries.filter((entry) => {
-      const entryCampus = entry.campus || entry.siteName || 'Kampala Central Office'
+      const entryCampus = entry.campus || entry.siteName || ''
       if (effectiveCampus !== 'All locations' && entryCampus !== effectiveCampus) return false
       if (!q) return true
       const skills = extractSkills(entry).join(' ')
@@ -281,7 +292,7 @@ export function LogbookReview() {
             {isCampusLocked ? (
               <option value={lockedCampus}>{lockedCampus} (Locked)</option>
             ) : (
-              CAMPUSES.map((c) => (
+              campusOptions.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -313,7 +324,7 @@ export function LogbookReview() {
           {visibleEntries.map((entry) => {
             const internName = entry.internName || entry.name || 'Member'
             const internId = entry.userId || entry.internId
-            const entryCampus = entry.campus || entry.siteName || 'Kampala Central Office'
+            const entryCampus = entry.campus || entry.siteName || 'Unassigned'
             const hours = entry.hours ?? entry.hoursWorked ?? entry.durationHours
             const skills = extractSkills(entry)
             const meta = statusMeta(entry.status)

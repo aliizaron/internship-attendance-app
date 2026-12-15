@@ -8,7 +8,6 @@ import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
 
-const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function initialsFor(name) {
@@ -465,9 +464,9 @@ function WeekdayHeatmap({ data }) {
   )
 }
 
-function buildFallbackAnalytics(roster, campusFilter) {
+function buildFallbackAnalytics(roster, campusFilter, displays = []) {
   const filtered = roster.filter(
-    (p) => campusFilter === 'All locations' || (p.campus || 'Kampala Central Office') === campusFilter,
+    (p) => campusFilter === 'All locations' || (p.campus || '') === campusFilter,
   )
   const atRisk = filtered
     .filter((p) => {
@@ -488,7 +487,7 @@ function buildFallbackAnalytics(roster, campusFilter) {
         id: p.id,
         name: p.name,
         initials: p.initials || initialsFor(p.name),
-        campus: p.campus || 'Kampala Central Office',
+        campus: p.campus || 'Unassigned',
         programme: p.programme || 'Activity / Project',
         riskLevel: isAbsent ? 'high' : 'medium',
         riskScore: isAbsent ? 82 : 58,
@@ -499,13 +498,17 @@ function buildFallbackAnalytics(roster, campusFilter) {
       }
     })
 
+  const dynamicCampusNames = Array.from(
+    new Set([
+      ...(displays || []).map((d) => d?.name || d?.campus || d?.siteName).filter(Boolean),
+      ...(roster || []).map((p) => p?.campus).filter(Boolean),
+    ]),
+  )
   const campusNames =
-    campusFilter === 'All locations'
-      ? ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
-      : [campusFilter]
+    campusFilter === 'All locations' ? dynamicCampusNames : [campusFilter]
 
   const campusComparison = campusNames.map((name) => {
-    const sub = roster.filter((p) => (p.campus || 'Kampala Central Office') === name)
+    const sub = roster.filter((p) => (p.campus || '') === name)
     const total = sub.length || 1
     const presentCount = sub.filter((p) => !['absent', 'unaccounted'].includes(String(p.status || '').toLowerCase())).length
     const onTimeCount = sub.filter((p) => ['present', 'manual'].includes(String(p.status || '').toLowerCase())).length
@@ -537,12 +540,24 @@ function buildFallbackAnalytics(roster, campusFilter) {
 
 export function Analytics() {
   const store = useStore()
-  const { roster = [], queue = [] } = store
+  const { roster = [], queue = [], displays = [] } = store
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
-  const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Kampala Central Office'
+  const lockedCampus = profile.campus || ''
+  const isCampusLocked = (role === 'supervisor' || role === 'campus_admin') && Boolean(lockedCampus)
+
+  const campusOptions = useMemo(() => {
+    const names = new Set()
+    ;(displays || []).forEach((d) => {
+      const n = d?.name || d?.campus || d?.siteName
+      if (n) names.add(n)
+    })
+    ;(roster || []).forEach((p) => {
+      if (p?.campus) names.add(p.campus)
+    })
+    return ['All locations', ...Array.from(names)]
+  }, [displays, roster])
 
   const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
   const [riskFilter, setRiskFilter] = useState('all')
@@ -608,7 +623,7 @@ export function Analytics() {
         weekdayHeatmap,
       }
     }
-    return buildFallbackAnalytics(roster, effectiveCampus)
+    return buildFallbackAnalytics(roster, effectiveCampus, displays)
   }, [analytics, roster, effectiveCampus])
 
   const filteredAtRisk = useMemo(() => {
@@ -675,7 +690,7 @@ export function Analytics() {
               {isCampusLocked ? (
                 <option value={lockedCampus}>{lockedCampus} (Locked)</option>
               ) : (
-                CAMPUSES.map((c) => (
+                campusOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

@@ -9,12 +9,6 @@ const KIOSK_KEY_STORAGE = 'ias-kiosk-key'
 const TOKEN_REFRESH_MIN_MS = 30000
 const HEARTBEAT_INTERVAL_MS = 30000
 
-const CAMPUSES = [
-  { slug: 'kampala-central', name: 'Kampala Central Office' },
-  { slug: 'entebbe-hub', name: 'Entebbe Project Site' },
-  { slug: 'jinja-campus', name: 'Jinja Regional Site' },
-]
-
 function loadKioskKey() {
   try {
     return localStorage.getItem(KIOSK_KEY_STORAGE) || ''
@@ -73,7 +67,9 @@ function resolveLifecycleState(tokenData, now) {
 
 export function Kiosk() {
   const { now } = useStore()
-  const [campus, setCampus] = useState(CAMPUSES[0])
+  const [sites, setSites] = useState([])
+  const [sitesLoading, setSitesLoading] = useState(true)
+  const [campus, setCampus] = useState(null)
   const [tick, setTick] = useState(() => Date.now())
   const [tokenData, setTokenData] = useState(null)
   const [fetchedAt, setFetchedAt] = useState(() => Date.now())
@@ -106,6 +102,7 @@ export function Kiosk() {
   }, [])
 
   const fetchToken = useCallback(async () => {
+    if (!campus?.slug) return null
     if (fetchingRef.current) return null
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setTokenData(null)
@@ -144,7 +141,49 @@ export function Kiosk() {
       fetchingRef.current = false
       setLoadingToken(false)
     }
-  }, [campus.slug, kioskKey])
+  }, [campus?.slug, kioskKey])
+
+  // Fetch real project locations from /api/kiosk/sites on mount
+  useEffect(() => {
+    let active = true
+    setSitesLoading(true)
+    const loadSites = async () => {
+      try {
+        const res = api?.request
+          ? await api.request('/api/kiosk/sites')
+          : await fetch('/api/kiosk/sites').then((r) => (r.ok ? r.json() : []))
+        if (!active) return
+        const raw = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.sites)
+            ? res.sites
+            : Array.isArray(res?.campuses)
+              ? res.campuses
+              : []
+        const normalized = raw
+          .map((s) => ({
+            slug: s.slug || s.id || (s.name ? String(s.name).toLowerCase().replace(/\s+/g, '-') : ''),
+            name: s.name || s.campus || s.slug || '',
+            entrance: s.entrance || s.address || '',
+          }))
+          .filter((s) => s.slug && s.name)
+        setSites(normalized)
+        setCampus((prev) =>
+          prev && normalized.some((s) => s.slug === prev.slug) ? prev : normalized[0] || null,
+        )
+      } catch {
+        if (!active) return
+        setSites([])
+        setCampus(null)
+      } finally {
+        if (active) setSitesLoading(false)
+      }
+    }
+    loadSites()
+    return () => {
+      active = false
+    }
+  }, [])
 
   // 1-second clock tick for accurate countdown & expiry guard
   useEffect(() => {
@@ -173,6 +212,7 @@ export function Kiosk() {
 
   // Cleanly schedule token refresh based on expires_at / countdown expiry (>= 30s interval)
   useEffect(() => {
+    if (!campus?.slug) return undefined
     let active = true
     clearRefreshTimer()
     firstTokenCycleRef.current = true
@@ -210,10 +250,11 @@ export function Kiosk() {
       active = false
       clearRefreshTimer()
     }
-  }, [campus.slug, kioskKey, fetchToken, clearRefreshTimer])
+  }, [campus?.slug, kioskKey, fetchToken, clearRefreshTimer])
 
   // Send heartbeat every 30s
   useEffect(() => {
+    if (!campus?.slug) return undefined
     let active = true
     const beat = () => {
       if (!active) return
@@ -241,7 +282,7 @@ export function Kiosk() {
       active = false
       clearInterval(hb)
     }
-  }, [campus.slug, campus.name, browserOffline, tokenError, kioskKey])
+  }, [campus?.slug, campus?.name, browserOffline, tokenError, kioskKey])
 
   // Screen Wake Lock
   useEffect(() => {
@@ -288,6 +329,7 @@ export function Kiosk() {
 
   // pagehide beacon reporting kiosk close
   useEffect(() => {
+    if (!campus?.slug) return undefined
     const onPageHide = () => {
       if (typeof navigator === 'undefined' || !navigator.sendBeacon) return
       const payload = JSON.stringify({
@@ -303,7 +345,7 @@ export function Kiosk() {
     }
     window.addEventListener('pagehide', onPageHide)
     return () => window.removeEventListener('pagehide', onPageHide)
-  }, [campus.slug, campus.name])
+  }, [campus?.slug, campus?.name])
 
   const toggleFullscreen = async () => {
     try {
@@ -387,47 +429,49 @@ export function Kiosk() {
 
       <div className="kiosk__top">
         <div>
-          <div className="kiosk__campus">{campus.name}</div>
+          <div className="kiosk__campus">{campus?.name || 'Kiosk Display'}</div>
           <div className="kiosk__date" style={{ marginTop: 4 }}>
-            Attendance{campus.entrance ? ` · ${campus.entrance}` : ''}
+            Attendance{campus?.entrance ? ` · ${campus.entrance}` : ''}
             {wakeLocked ? ' · Wake lock on' : ''}
           </div>
         </div>
 
         <div className="row row-8" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <div
-            role="group"
-            aria-label="Project Location switcher"
-            style={{
-              display: 'inline-flex',
-              gap: 4,
-              background: 'rgba(255,255,255,0.08)',
-              borderRadius: 999,
-              padding: 3,
-              border: '1px solid rgba(255,255,255,0.12)',
-            }}
-          >
-            {CAMPUSES.map((c) => {
-              const active = c.name === campus.name
-              return (
-                <button
-                  key={c.name}
-                  type="button"
-                  onClick={() => setCampus(c)}
-                  style={{
-                    fontSize: 12,
-                    padding: '4px 10px',
-                    borderRadius: 999,
-                    background: active ? '#fff' : 'transparent',
-                    color: active ? '#0b1f26' : '#cfdde1',
-                    fontWeight: active ? 600 : 400,
-                  }}
-                >
-                  {c.name}
-                </button>
-              )
-            })}
-          </div>
+          {sites.length > 0 && (
+            <div
+              role="group"
+              aria-label="Project Location switcher"
+              style={{
+                display: 'inline-flex',
+                gap: 4,
+                background: 'rgba(255,255,255,0.08)',
+                borderRadius: 999,
+                padding: 3,
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              {sites.map((c) => {
+                const active = c.slug === campus?.slug
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    onClick={() => setCampus(c)}
+                    style={{
+                      fontSize: 12,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: active ? '#fff' : 'transparent',
+                      color: active ? '#0b1f26' : '#cfdde1',
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    {c.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
 
           <button
             type="button"
@@ -509,7 +553,24 @@ export function Kiosk() {
         </div>
       </div>
 
-      {displayOffline && (
+      {!sitesLoading && sites.length === 0 && (
+        <div className="kiosk__msg">
+          <div>
+            <h2>No project locations configured yet</h2>
+            <p>Ask an Admin to add a Project Location in D2.</p>
+          </div>
+        </div>
+      )}
+
+      {sitesLoading && !campus && (
+        <div className="kiosk__msg">
+          <div>
+            <h2>Loading project locations…</h2>
+          </div>
+        </div>
+      )}
+
+      {campus && displayOffline && (
         <>
           <div className="kiosk__offline-bar" role="alert">
             Display offline — ask your supervisor for manual sign-in
@@ -551,7 +612,7 @@ export function Kiosk() {
         </>
       )}
 
-      {!displayOffline && isQrSession && (
+      {campus && !displayOffline && isQrSession && (
         <>
           <div className="kiosk__center">
             <div className="qr-card">
@@ -659,7 +720,7 @@ export function Kiosk() {
         </>
       )}
 
-      {!displayOffline && activeState === 'before' && (
+      {campus && !displayOffline && activeState === 'before' && (
         <div className="kiosk__msg">
           <div>
             <h2>Check-in opens at {openTime}</h2>
@@ -670,7 +731,7 @@ export function Kiosk() {
         </div>
       )}
 
-      {!displayOffline && activeState === 'closed' && (
+      {campus && !displayOffline && activeState === 'closed' && (
         <div className="kiosk__msg">
           <div>
             <h2>Session closed</h2>
@@ -684,7 +745,7 @@ export function Kiosk() {
         </div>
       )}
 
-      {!displayOffline && activeState === 'cancelled' && (
+      {campus && !displayOffline && activeState === 'cancelled' && (
         <div className="kiosk__msg">
           <div>
             <h2>{tokenData?.holidayName || 'Holiday — Project Location closed'}</h2>

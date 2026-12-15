@@ -9,8 +9,6 @@ import { t } from '../../lib/i18n.js'
 const GIS_SCRIPT_ID = 'google-identity-services'
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 
-const CAMPUS_OPTIONS = ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
-
 const ACCOUNT_TYPES = [
   { value: 'internee', label: 'Attendee / Member' },
   { value: 'supervisor', label: 'Event Organizer / Supervisor' },
@@ -129,11 +127,22 @@ function loadGisScript() {
 }
 
 export function Login() {
-  const { requestOtp, loginWithGoogle, register, authConfig, onboarded, showToast } = useStore()
+  const {
+    requestOtp,
+    loginWithGoogle,
+    loginWithPassword,
+    register,
+    authConfig,
+    onboarded,
+    showToast,
+  } = useStore()
   const [mode, setMode] = useState('signin')
+  const [signInMethod, setSignInMethod] = useState('otp') // 'otp' | 'password'
 
   // Sign In state
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [googleBusy, setGoogleBusy] = useState(false)
@@ -145,8 +154,14 @@ export function Login() {
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regPhone, setRegPhone] = useState('')
-  const [regCampus, setRegCampus] = useState(CAMPUS_OPTIONS[0])
+  const locations = Array.isArray(authConfig?.locations) ? authConfig.locations : []
+  const locationNames = locations
+    .map((loc) => (typeof loc === 'string' ? loc : loc?.name || loc?.label || ''))
+    .filter(Boolean)
+  const [regCampus, setRegCampus] = useState('')
   const [regRole, setRegRole] = useState('internee')
+  const [regPassword, setRegPassword] = useState('')
+  const [showRegPassword, setShowRegPassword] = useState(false)
   const [regError, setRegError] = useState('')
   const [regBusy, setRegBusy] = useState(false)
   const [guideOpen, setGuideOpen] = useState(true)
@@ -162,6 +177,12 @@ export function Login() {
       setRegError('')
     }
   }, [canShowCreateTab, mode])
+
+  useEffect(() => {
+    if (locationNames.length > 0 && !locationNames.includes(regCampus)) {
+      setRegCampus(locationNames[0])
+    }
+  }, [locationNames.join('|')])
 
   const googleClientId =
     authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
@@ -246,6 +267,28 @@ export function Login() {
       setError(t('auth.invalidEmail'))
       return
     }
+    if (signInMethod === 'password') {
+      if (!password) {
+        setError('Enter your password.')
+        return
+      }
+      setError('')
+      setBusy(true)
+      try {
+        const res = await loginWithPassword(trimmed, password)
+        showToast(
+          t('auth.signedInAs', {
+            name: res?.user?.name || res?.user?.email || trimmed,
+          }),
+        )
+        navigate(landingRoute(res, onboarded))
+      } catch (err) {
+        setError(err.message || 'Invalid email or password.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     setError('')
     setBusy(true)
     try {
@@ -272,6 +315,10 @@ export function Login() {
       setRegError(t('auth.invalidEmail'))
       return
     }
+    if (needsSuperAdminSetup && regPassword.length < 8) {
+      setRegError('Password must be at least 8 characters.')
+      return
+    }
 
     setRegError('')
     setRegBusy(true)
@@ -281,8 +328,9 @@ export function Login() {
         name: trimmedName,
         email: trimmedEmail,
         phone: trimmedPhone || undefined,
-        campus: regCampus,
+        campus: regCampus.trim() || undefined,
         role: regRole,
+        password: needsSuperAdminSetup ? regPassword : undefined,
         deviceId,
         deviceLabel,
       })
@@ -412,8 +460,43 @@ export function Login() {
               <span className="divider grow" />
             </div>
 
+            <div
+              className="segmented segmented--block"
+              role="tablist"
+              aria-label="Sign-in method"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={signInMethod === 'otp'}
+                className={signInMethod === 'otp' ? 'is-active' : ''}
+                onClick={() => {
+                  setSignInMethod('otp')
+                  setError('')
+                }}
+              >
+                Email Code (OTP)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={signInMethod === 'password'}
+                className={signInMethod === 'password' ? 'is-active' : ''}
+                onClick={() => {
+                  setSignInMethod('password')
+                  setError('')
+                }}
+              >
+                Admin Password
+              </button>
+            </div>
+
             <form className="stack stack-16" onSubmit={submitSignIn}>
-              <Field label={t('auth.emailLabel')} id="email" error={error}>
+              <Field
+                label={t('auth.emailLabel')}
+                id="email"
+                error={signInMethod === 'otp' ? error : ''}
+              >
                 <input
                   ref={emailInputRef}
                   id="email"
@@ -432,10 +515,53 @@ export function Login() {
                   }}
                 />
               </Field>
+
+              {signInMethod === 'password' && (
+                <Field label="Password" id="signin-password" error={error}>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      id="signin-password"
+                      className="input"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      value={password}
+                      aria-invalid={error ? 'true' : undefined}
+                      style={{ paddingRight: 64 }}
+                      onChange={(e) => {
+                        setPassword(e.target.value)
+                        setError('')
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </Field>
+              )}
+
               <Button type="submit" block loading={busy}>
-                {t('auth.continueWithEmail')}
+                {signInMethod === 'password'
+                  ? 'Sign in with Password'
+                  : t('auth.continueWithEmail')}
               </Button>
-              <p className="caption muted center">{t('auth.otpHint')}</p>
+              <p className="caption muted center">
+                {signInMethod === 'password'
+                  ? 'For Super Admins and Admins with a configured password.'
+                  : t('auth.otpHint')}
+              </p>
             </form>
           </>
         ) : (
@@ -500,19 +626,67 @@ export function Login() {
               </Field>
 
               <Field label="Project Location / Organization" id="reg-campus">
-                <select
-                  id="reg-campus"
-                  className="input"
-                  value={regCampus}
-                  onChange={(e) => setRegCampus(e.target.value)}
-                >
-                  {CAMPUS_OPTIONS.map((campus) => (
-                    <option key={campus} value={campus}>
-                      {campus}
-                    </option>
-                  ))}
-                </select>
+                {locationNames.length > 0 ? (
+                  <select
+                    id="reg-campus"
+                    className="input"
+                    value={regCampus}
+                    onChange={(e) => setRegCampus(e.target.value)}
+                  >
+                    {locationNames.map((campus) => (
+                      <option key={campus} value={campus}>
+                        {campus}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="reg-campus"
+                    className="input"
+                    type="text"
+                    value={regCampus}
+                    onChange={(e) => setRegCampus(e.target.value)}
+                    placeholder="e.g. Head Office (optional)"
+                  />
+                )}
               </Field>
+
+              {needsSuperAdminSetup && (
+                <Field label="Password (min 8 characters)" id="reg-password">
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      id="reg-password"
+                      className="input"
+                      type={showRegPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                      placeholder="At least 8 characters"
+                      value={regPassword}
+                      style={{ paddingRight: 64 }}
+                      onChange={(e) => {
+                        setRegPassword(e.target.value)
+                        setRegError('')
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => setShowRegPassword((v) => !v)}
+                      aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {showRegPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </Field>
+              )}
 
               {!needsSuperAdminSetup && (
                 <div

@@ -407,7 +407,11 @@ export function TabCampuses({
               {campuses.length === 0 ? (
                 <tr>
                   <td colSpan={isAuditor ? 6 : 7}>
-                    <Empty icon="monitor" title="No project locations configured" body="Add a project location to begin." />
+                    <Empty
+                      icon="monitor"
+                      title="No project locations configured yet"
+                      body="Add your first Project Location above."
+                    />
                   </td>
                 </tr>
               ) : (
@@ -623,7 +627,7 @@ export function TabCampuses({
                   <input
                     id="camp-name"
                     className="input"
-                    placeholder="e.g. Kampala Central Office"
+                    placeholder="e.g. Head Office"
                     value={campusForm.name}
                     onChange={(e) => setCampusForm((f) => ({ ...f, name: e.target.value }))}
                   />
@@ -646,7 +650,7 @@ export function TabCampuses({
               <input
                 id="camp-addr"
                 className="input"
-                placeholder="Main entrance, Kampala Central Office"
+                placeholder="Main entrance, Head Office"
                 value={campusForm.address}
                 onChange={(e) => setCampusForm((f) => ({ ...f, address: e.target.value }))}
               />

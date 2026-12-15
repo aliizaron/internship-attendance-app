@@ -130,6 +130,21 @@ export function loginWithGoogle(payload) {
   })
 }
 
+export function loginWithPassword(payload) {
+  return request('/api/auth/password', {
+    method: 'POST',
+    body: payload,
+    skipAuth: true,
+  })
+}
+
+export function changePassword(payload) {
+  return request('/api/auth/password/change', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
 export function requestOtp(email) {
   return request('/api/auth/otp/request', {
     method: 'POST',
@@ -707,6 +722,8 @@ export const api = {
   request,
   getAuthConfig,
   loginWithGoogle,
+  loginWithPassword,
+  changePassword,
   requestOtp,
   verifyOtp,
   registerUser,

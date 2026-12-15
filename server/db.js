@@ -52,17 +52,13 @@ export const DEFAULT_SYSTEM_CONFIG = {
   campusOverrides: {},
 }
 
-export const DEFAULT_CAMPUS_GEOFENCES = {
-  'kampala-central': { enabled: false, lat: 0.3136, lng: 32.5811, radiusMeters: 250 },
-  'entebbe-hub': { enabled: false, lat: 0.0512, lng: 32.4637, radiusMeters: 250 },
-  'jinja-campus': { enabled: false, lat: 0.4244, lng: 33.2041, radiusMeters: 250 },
-}
+export const DEFAULT_CAMPUS_GEOFENCES = {}
 
 export function normalizeGeofenceConfig(geofence, slug = '') {
   const fallback = DEFAULT_CAMPUS_GEOFENCES[slug] || {
     enabled: false,
-    lat: 0.3136,
-    lng: 32.5811,
+    lat: 0,
+    lng: 0,
     radiusMeters: 250,
   }
   if (!geofence || typeof geofence !== 'object') {
@@ -82,213 +78,8 @@ export function normalizeGeofenceConfig(geofence, slug = '') {
   }
 }
 
-function recentWorkdayISO(now, daysBack) {
-  const d = new Date(now)
-  d.setDate(now.getDate() - daysBack)
-  if (d.getDay() === 0) {
-    d.setDate(d.getDate() - 1)
-  }
-  return isoDate(d)
-}
-
-export function buildSeedLogbooks(now = new Date()) {
-  const d10 = recentWorkdayISO(now, 10)
-  const d7 = recentWorkdayISO(now, 7)
-  const d4 = recentWorkdayISO(now, 4)
-  const d1 = recentWorkdayISO(now, 1)
-  const d2 = recentWorkdayISO(now, 2)
-
-  return [
-    {
-      id: 'lb-seed-1',
-      userId: 'u-attendee',
-      personId: 'p0',
-      internName: 'Daniel Ssemakula',
-      studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Data & Analytics',
-      date: d10,
-      title: 'PostgreSQL schema audit & attendance data cleaning',
-      summary:
-        'Audited check-in/check-out records for null exit timestamps, standardized ISO date formatting, and built reusable SQL data-quality checks for weekly exports.',
-      tasks:
-        'Audited check-in/check-out records for null exit timestamps, standardized ISO date formatting, and built reusable SQL data-quality checks for weekly exports.',
-      skills: ['SQL', 'PostgreSQL', 'Data Cleaning'],
-      skillTags: ['SQL', 'PostgreSQL', 'Data Cleaning'],
-      hours: 7.5,
-      blockers: '',
-      learnings:
-        'Learned how to isolate duplicate scan attempts using window functions before aggregating daily hours.',
-      status: 'approved',
-      feedback: 'Clear query structure and solid edge-case documentation.',
-      reviewedById: 'u-supervisor',
-      reviewedBy: 'Peter Okello',
-      reviewedByEmail: 'supervisor@ias.org',
-      reviewedAt: `${d10}T17:15:00.000Z`,
-      signedOffAt: `${d10}T17:15:00.000Z`,
-      submittedAt: `${d10}T16:40:00.000Z`,
-      createdAt: `${d10}T16:30:00.000Z`,
-      updatedAt: `${d10}T17:15:00.000Z`,
-    },
-    {
-      id: 'lb-seed-2',
-      userId: 'u-attendee',
-      personId: 'p0',
-      internName: 'Daniel Ssemakula',
-      studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Data & Analytics',
-      date: d7,
-      title: 'Rolling 14-day punctuality site analysis',
-      summary:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central Office, Entebbe Project Site, and Jinja Regional Site teams.',
-      tasks:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central Office, Entebbe Project Site, and Jinja Regional Site teams.',
-      skills: ['Python', 'Pandas', 'Trend Analysis'],
-      skillTags: ['Python', 'Pandas', 'Trend Analysis'],
-      hours: 8,
-      blockers: '',
-      learnings:
-        'Observed that mid-week sessions consistently show higher on-time rates than Monday check-in windows.',
-      status: 'approved',
-      feedback: 'Great analytical breakdown of morning check-in distributions.',
-      reviewedById: 'u-supervisor',
-      reviewedBy: 'Peter Okello',
-      reviewedByEmail: 'supervisor@ias.org',
-      reviewedAt: `${d7}T17:20:00.000Z`,
-      signedOffAt: `${d7}T17:20:00.000Z`,
-      submittedAt: `${d7}T16:45:00.000Z`,
-      createdAt: `${d7}T16:25:00.000Z`,
-      updatedAt: `${d7}T17:20:00.000Z`,
-    },
-    {
-      id: 'lb-seed-3',
-      userId: 'u-attendee',
-      personId: 'p0',
-      internName: 'Daniel Ssemakula',
-      studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Data & Analytics',
-      date: d4,
-      title: 'Kampala Central Office weekly attendance KPI scorecard draft',
-      summary:
-        'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
-      tasks:
-        'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
-      skills: ['Power BI', 'DAX', 'Data Visualization'],
-      skillTags: ['Power BI', 'DAX', 'Data Visualization'],
-      hours: 7,
-      blockers: 'Pending final October baseline totals from Operations.',
-      learnings:
-        'Practiced structuring DAX measures for excused leave vs unexcused absence denominators.',
-      status: 'revision',
-      feedback:
-        'Please attach the comparative October baseline percentages before final sign-off.',
-      reviewedById: 'u-supervisor',
-      reviewedBy: 'Peter Okello',
-      reviewedByEmail: 'supervisor@ias.org',
-      reviewedAt: `${d4}T17:30:00.000Z`,
-      submittedAt: `${d4}T16:50:00.000Z`,
-      createdAt: `${d4}T16:35:00.000Z`,
-      updatedAt: `${d4}T17:30:00.000Z`,
-    },
-    {
-      id: 'lb-seed-4',
-      userId: 'u-attendee',
-      personId: 'p0',
-      internName: 'Daniel Ssemakula',
-      studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Data & Analytics',
-      date: d1,
-      title: 'Automated anomaly flagging & ETL validation tests',
-      summary:
-        'Implemented automated checks for missing check-out recovery, late-window variance, and duplicate token redemption logs.',
-      tasks:
-        'Implemented automated checks for missing check-out recovery, late-window variance, and duplicate token redemption logs.',
-      skills: ['ETL', 'Data Validation', 'Python'],
-      skillTags: ['ETL', 'Data Validation', 'Python'],
-      hours: 8,
-      blockers: '',
-      learnings:
-        'Verified deterministic test fixtures make regression testing attendance rules much faster.',
-      status: 'submitted',
-      feedback: '',
-      reviewedById: null,
-      reviewedBy: null,
-      reviewedByEmail: null,
-      reviewedAt: null,
-      submittedAt: `${d1}T16:45:00.000Z`,
-      createdAt: `${d1}T16:30:00.000Z`,
-      updatedAt: `${d1}T16:45:00.000Z`,
-    },
-    {
-      id: 'lb-seed-5',
-      userId: 'u-p1',
-      personId: 'p1',
-      internName: 'Brenda Namazzi',
-      studentRef: 'IAS-2026-0002',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Product & Design',
-      date: d1,
-      title: 'Kiosk QR display contrast & accessibility audit',
-      summary:
-        'Evaluated lobby kiosk typography and QR framing under afternoon glare and updated the high-contrast token countdown layout.',
-      tasks:
-        'Evaluated lobby kiosk typography and QR framing under afternoon glare and updated the high-contrast token countdown layout.',
-      skills: ['Figma', 'Accessibility', 'Design Systems'],
-      skillTags: ['Figma', 'Accessibility', 'Design Systems'],
-      hours: 8,
-      blockers: '',
-      learnings:
-        'Increasing quiet-zone padding around the rotating QR code improves mobile scan lock speed.',
-      status: 'submitted',
-      feedback: '',
-      reviewedById: null,
-      reviewedBy: null,
-      reviewedByEmail: null,
-      reviewedAt: null,
-      submittedAt: `${d1}T16:50:00.000Z`,
-      createdAt: `${d1}T16:20:00.000Z`,
-      updatedAt: `${d1}T16:50:00.000Z`,
-    },
-    {
-      id: 'lb-seed-6',
-      userId: 'u-p2',
-      personId: 'p2',
-      internName: 'Ivan Kato',
-      studentRef: 'IAS-2026-0003',
-      campus: 'Kampala Central Office',
-      campusId: 'kampala-central',
-      programme: 'Data & Analytics',
-      date: d2,
-      title: 'Exception queue turnaround latency report',
-      summary:
-        'Analyzed average time-to-resolution across correction, leave, and device approval exceptions over the last 30 days.',
-      tasks:
-        'Analyzed average time-to-resolution across correction, leave, and device approval exceptions over the last 30 days.',
-      skills: ['SQL', 'KPI Modeling', 'Reporting'],
-      skillTags: ['SQL', 'KPI Modeling', 'Reporting'],
-      hours: 7.5,
-      blockers: 'Confirming holiday exclusion rules for regional project locations.',
-      learnings:
-        'Separating device approvals from attendance corrections gives clearer SLA visibility.',
-      status: 'submitted',
-      feedback: '',
-      reviewedById: null,
-      reviewedBy: null,
-      reviewedByEmail: null,
-      reviewedAt: null,
-      submittedAt: `${d2}T16:55:00.000Z`,
-      createdAt: `${d2}T16:30:00.000Z`,
-      updatedAt: `${d2}T16:55:00.000Z`,
-    },
-  ]
+export function buildSeedLogbooks() {
+  return []
 }
 
 export const WINDOW = {
@@ -393,8 +184,9 @@ export function daysBetweenISO(olderISO, newerISO) {
 }
 
 export function resolveCampus(db, campusRef) {
-  if (!campusRef || !db?.campuses) return null
+  if (!campusRef || !Array.isArray(db?.campuses) || db.campuses.length === 0) return null
   const needle = String(campusRef).trim().toLowerCase()
+  if (!needle) return null
   return (
     db.campuses.find(
       (c) =>
@@ -447,7 +239,7 @@ export function resolveScheduleForDate(db, user, dateISO) {
   return oldest?.days || fallback
 }
 
-function makeSeededDay(date, campus = 'Kampala Central Office', salt = '') {
+function makeSeededDay(date, campus = null, salt = '') {
   const base = hashStr(isoDate(date) + salt)
   if (base % 17 === 0) return null
   const late = base % 5 === 0
@@ -463,7 +255,7 @@ function makeSeededDay(date, campus = 'Kampala Central Office', salt = '') {
   }
 }
 
-export function seedRecords(days, now = new Date(), campus = 'Kampala Central Office', salt = '') {
+export function seedRecords(days, now = new Date(), campus = null, salt = '') {
   const out = []
   for (let offset = -1; offset <= 0; offset++) {
     const anchor = new Date(now.getFullYear(), now.getMonth() + offset, 1)
@@ -505,22 +297,6 @@ export function seedRecords(days, now = new Date(), campus = 'Kampala Central Of
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : 1))
 }
-
-const ROSTER_PEOPLE = [
-  ['Daniel Ssemakula', 'Data & Analytics', 0, 'Kampala Central Office', 'kampala-central', ['Mon', 'Thu'], 'attendee@ias.org'],
-  ['Brenda Namazzi', 'Product & Design', 0, 'Kampala Central Office', 'kampala-central', ['Mon', 'Wed', 'Fri'], 'brenda.namazzi@ias.org'],
-  ['Ivan Kato', 'Data & Analytics', 3, 'Kampala Central Office', 'kampala-central', ['Mon', 'Thu'], 'ivan.kato@ias.org'],
-  ['Prossy Nalule', 'Engineering', 2, 'Kampala Central Office', 'kampala-central', ['Tue', 'Thu'], 'prossy.nalule@ias.org'],
-  ['Moses Opio', 'Finance & Admin', 3, 'Kampala Central Office', 'kampala-central', ['Mon', 'Wed'], 'moses.opio@ias.org'],
-  ['Ritah Apili', 'Engineering', 1, 'Kampala Central Office', 'kampala-central', ['Mon', 'Tue', 'Thu'], 'ritah.apili@ias.org'],
-  ['Samuel Tumwine', 'Product & Design', 0, 'Entebbe Project Site', 'entebbe-hub', ['Tue', 'Fri'], 'samuel.tumwine@ias.org'],
-  ['Faith Birungi', 'Field Research', 2, 'Entebbe Project Site', 'entebbe-hub', ['Mon', 'Thu'], 'faith.birungi@ias.org'],
-  ['Joel Wamala', 'Operations', 0, 'Jinja Regional Site', 'jinja-campus', ['Wed', 'Fri'], 'joel.wamala@ias.org'],
-  ['Rebecca Akello', 'Engineering', 1, 'Jinja Regional Site', 'jinja-campus', ['Mon', 'Wed', 'Thu'], 'rebecca.akello@ias.org'],
-]
-
-const FLAGS = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device']
-const METHODS = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR']
 
 const GENESIS_HASH = '0'.repeat(64)
 
@@ -668,8 +444,11 @@ export function computeSessionState(session, cfg, nowMin) {
 
 export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date()), now = new Date()) {
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
-  const campus = resolveCampus(db, campusSlug) || db.campuses[0]
-  const slug = campus?.slug || campusSlug || 'kampala-central'
+  const campuses = Array.isArray(db.campuses) ? db.campuses : []
+  if (campuses.length === 0) return null
+  const campus = resolveCampus(db, campusSlug) || (!campusSlug ? campuses[0] : null)
+  const slug = campus?.slug || null
+  if (!slug) return null
   const key = `${slug}:${dateISO}`
   const cfg = getEffectiveConfig(db, slug)
   const nowMin = now.getHours() * 60 + now.getMinutes()
@@ -700,173 +479,9 @@ export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date())
   return { ...session, state: effectiveState, effectiveState }
 }
 
-function buildSuperAdminUser(nowISO) {
-  return {
-    id: 'u-superadmin',
-    rosterId: null,
-    email: 'superadmin@ias.org',
-    name: 'Amara Kigozi',
-    firstName: 'Amara',
-    initials: 'AK',
-    role: 'super_admin',
-    campus: 'Kampala Central Office',
-    campusId: 'kampala-central',
-    programme: 'Executive Governance',
-    phone: '+256 772 100 0100',
-    studentRef: null,
-    cohortId: null,
-    device: 'MacBook Pro · Chrome',
-    deviceId: 'dev-mbp-ak',
-    deviceApproved: true,
-    deviceApprovedAt: '2025-01-10',
-    deviceRemovalRequested: false,
-    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-    onboarded: true,
-    startedAt: '2025-01-10',
-    endedAt: null,
-    emailVerified: true,
-    consentVersion: 'v1.0',
-    consentAcceptedAt: nowISO,
-    notificationPrefs: { muteReminders: false },
-    status: 'active',
-  }
-}
-
 export function createSeedDatabase(now = new Date()) {
   const todayISO = isoDate(now)
   const nowISO = now.toISOString()
-  const jinjaLastSeen = new Date(now.getTime() - 38 * 60 * 1000)
-
-  const campuses = [
-    {
-      id: 'kampala-central',
-      slug: 'kampala-central',
-      code: 'KLA-HQ',
-      name: 'Kampala Central Office',
-      entrance: 'Main reception',
-      address: 'Plot 14 Nakasero Road, Kampala',
-      display: 'online',
-      timezone: 'Africa/Kampala',
-      minDaysPerWeek: 2,
-      crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['kampala-central'] },
-      status: 'active',
-    },
-    {
-      id: 'entebbe-hub',
-      slug: 'entebbe-hub',
-      code: 'EBB-01',
-      name: 'Entebbe Project Site',
-      entrance: 'North gate',
-      address: '22 Airport Road, Entebbe',
-      display: 'online',
-      timezone: 'Africa/Kampala',
-      minDaysPerWeek: 2,
-      crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['entebbe-hub'] },
-      status: 'active',
-    },
-    {
-      id: 'jinja-campus',
-      slug: 'jinja-campus',
-      code: 'JIN-01',
-      name: 'Jinja Regional Site',
-      entrance: 'Field office',
-      address: '8 Nile Crescent, Jinja',
-      display: 'offline',
-      timezone: 'Africa/Kampala',
-      minDaysPerWeek: 2,
-      crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['jinja-campus'] },
-      status: 'active',
-    },
-  ]
-
-  const cohorts = [
-    {
-      id: 'cohort-2026-q4',
-      name: '2026 Q4 Kampala Project Team',
-      campusId: 'kampala-central',
-      campus: 'Kampala Central Office',
-      programme: 'All Programmes',
-      startDate: '2026-10-06',
-      endDate: '2027-03-31',
-      minCommittedDays: 2,
-      status: 'active',
-      createdAt: '2026-10-01T08:00:00.000Z',
-    },
-    {
-      id: 'cohort-entebbe-2026-q4',
-      name: '2026 Q4 Entebbe Project Team',
-      campusId: 'entebbe-hub',
-      campus: 'Entebbe Project Site',
-      programme: 'Operations & Design',
-      startDate: '2026-10-06',
-      endDate: '2027-03-31',
-      minCommittedDays: 2,
-      status: 'active',
-      createdAt: '2026-10-01T08:00:00.000Z',
-    },
-  ]
-
-  const holidays = [
-    {
-      id: 'hol-xmas-2026',
-      date: '2026-12-25',
-      name: 'Christmas Day',
-      campusId: 'all',
-      campus: 'All project locations',
-      type: 'public_holiday',
-      createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'system',
-    },
-    {
-      id: 'hol-boxing-2026',
-      date: '2026-12-26',
-      name: 'Boxing Day',
-      campusId: 'all',
-      campus: 'All project locations',
-      type: 'public_holiday',
-      createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'system',
-    },
-  ]
-
-  const displays = {
-    'kampala-central': {
-      site: 'kampala-central',
-      siteName: 'Kampala Central Office',
-      entrance: 'Main reception',
-      status: 'online',
-      lastHeartbeatAt: new Date(now.getTime() - 4 * 1000).toISOString(),
-      lastRotationAt: new Date(now.getTime() - 4 * 1000).toISOString(),
-      rotationNonce: 0,
-      uptimePct: 99.9,
-      missedChecks: 0,
-    },
-    'entebbe-hub': {
-      site: 'entebbe-hub',
-      siteName: 'Entebbe Project Site',
-      entrance: 'North gate',
-      status: 'online',
-      lastHeartbeatAt: new Date(now.getTime() - 11 * 1000).toISOString(),
-      lastRotationAt: new Date(now.getTime() - 11 * 1000).toISOString(),
-      rotationNonce: 0,
-      uptimePct: 99.4,
-      missedChecks: 0,
-    },
-    'jinja-campus': {
-      site: 'jinja-campus',
-      siteName: 'Jinja Regional Site',
-      entrance: 'Field office',
-      status: 'offline',
-      lastHeartbeatAt: jinjaLastSeen.toISOString(),
-      lastRotationAt: jinjaLastSeen.toISOString(),
-      rotationNonce: 0,
-      uptimePct: 94.2,
-      missedChecks: 3,
-    },
-  }
 
   const db = {
     meta: {
@@ -875,9 +490,9 @@ export function createSeedDatabase(now = new Date()) {
       savedOn: todayISO,
     },
     systemConfig: { ...DEFAULT_SYSTEM_CONFIG, campusOverrides: {} },
-    campuses,
-    cohorts,
-    holidays,
+    campuses: [],
+    cohorts: [],
+    holidays: [],
     sessions: {},
     kioskCredentials: {},
     kioskTokens: [],
@@ -893,7 +508,7 @@ export function createSeedDatabase(now = new Date()) {
     requests: [],
     queue: [],
     decisions: [],
-    displays,
+    displays: {},
     offlineQueue: [],
     otpChallenges: {},
     notifications: [],
@@ -908,10 +523,6 @@ export function createSeedDatabase(now = new Date()) {
     webhooks: [],
     auditLogs: [],
   }
-
-  getOrCreateSession(db, 'kampala-central', todayISO, now)
-  getOrCreateSession(db, 'entebbe-hub', todayISO, now)
-  getOrCreateSession(db, 'jinja-campus', todayISO, now)
 
   return db
 }
@@ -945,53 +556,10 @@ export function ensureDbSchema(db) {
   }
 
   if (!Array.isArray(db.campuses)) db.campuses = []
-  const codeDefaults = { 'kampala-central': 'KLA-HQ', 'entebbe-hub': 'EBB-01', 'jinja-campus': 'JIN-01' }
-  const legacyLocationMap = {
-    'kampala-central': {
-      oldName: 'Kampala Central',
-      name: 'Kampala Central Office',
-      oldCode: 'KLA',
-      code: 'KLA-HQ',
-      oldEntrance: 'Main entrance',
-      entrance: 'Main reception',
-      address: 'Plot 14 Nakasero Road, Kampala',
-    },
-    'entebbe-hub': {
-      oldName: 'Entebbe Innovation Hub',
-      name: 'Entebbe Project Site',
-      oldCode: 'EBB',
-      code: 'EBB-01',
-      oldEntrance: 'North lobby',
-      entrance: 'North gate',
-      address: '22 Airport Road, Entebbe',
-    },
-    'jinja-campus': {
-      oldName: 'Jinja Field Campus',
-      name: 'Jinja Regional Site',
-      oldCode: 'JIN',
-      code: 'JIN-01',
-      oldEntrance: 'Innovation wing',
-      entrance: 'Field office',
-      address: '8 Nile Crescent, Jinja',
-    },
-  }
-  const legacyNameRewrite = {
-    'Kampala Central': 'Kampala Central Office',
-    'Entebbe Innovation Hub': 'Entebbe Project Site',
-    'Jinja Field Campus': 'Jinja Regional Site',
-    'All campuses': 'All project locations',
-  }
   db.campuses.forEach((c) => {
     if (!c.slug) c.slug = String(c.id || c.name || 'location').toLowerCase().replace(/\s+/g, '-')
     if (!c.id) c.id = c.slug
-    const mig = legacyLocationMap[c.slug]
-    if (mig) {
-      if (!c.name || c.name === mig.oldName) c.name = mig.name
-      if (!c.code || c.code === mig.oldCode) c.code = mig.code
-      if (!c.entrance || c.entrance === mig.oldEntrance) c.entrance = mig.entrance
-      if (!c.address) c.address = mig.address
-    }
-    if (!c.code) c.code = codeDefaults[c.slug] || c.slug.slice(0, 3).toUpperCase()
+    if (!c.code) c.code = c.slug.slice(0, 3).toUpperCase()
     if (!c.status) c.status = 'active'
     if (c.minDaysPerWeek == null) c.minDaysPerWeek = 2
     if (c.crossMidnight == null) c.crossMidnight = false
@@ -1005,59 +573,12 @@ export function ensureDbSchema(db) {
   })
 
   if (!Array.isArray(db.cohorts)) {
-    db.cohorts = [
-      {
-        id: 'cohort-2026-q4',
-        name: '2026 Q4 Kampala Project Team',
-        campusId: 'kampala-central',
-        campus: 'Kampala Central Office',
-        programme: 'All Programmes',
-        startDate: '2026-10-06',
-        endDate: '2027-03-31',
-        minCommittedDays: 2,
-        status: 'active',
-        createdAt: '2026-10-01T08:00:00.000Z',
-      },
-    ]
-  } else {
-    db.cohorts.forEach((co) => {
-      if (co.name === '2026 Q4 Kampala Cohort') co.name = '2026 Q4 Kampala Project Team'
-      if (co.name === '2026 Q4 Entebbe Cohort') co.name = '2026 Q4 Entebbe Project Team'
-      if (co.campus && legacyNameRewrite[co.campus]) co.campus = legacyNameRewrite[co.campus]
-    })
+    db.cohorts = []
   }
   if (!Array.isArray(db.holidays)) {
-    db.holidays = [
-      {
-        id: 'hol-xmas-2026',
-        date: '2026-12-25',
-        name: 'Christmas Day',
-        campusId: 'all',
-        campus: 'All project locations',
-        type: 'public_holiday',
-        createdAt: '2026-10-01T08:00:00.000Z',
-        createdBy: 'superadmin@ias.org',
-      },
-    ]
-  } else {
-    db.holidays.forEach((h) => {
-      if (h.campus && legacyNameRewrite[h.campus]) h.campus = legacyNameRewrite[h.campus]
-    })
+    db.holidays = []
   }
-  if (db.displays && typeof db.displays === 'object') {
-    for (const [slug, d] of Object.entries(db.displays)) {
-      const mig = legacyLocationMap[slug]
-      if (mig && d && typeof d === 'object') {
-        if (!d.siteName || d.siteName === mig.oldName) d.siteName = mig.name
-        if (!d.entrance || d.entrance === mig.oldEntrance) d.entrance = mig.entrance
-      }
-    }
-  }
-  if (db.sessions && typeof db.sessions === 'object') {
-    for (const s of Object.values(db.sessions)) {
-      if (s?.campus && legacyNameRewrite[s.campus]) s.campus = legacyNameRewrite[s.campus]
-    }
-  }
+  if (!db.displays || typeof db.displays !== 'object') db.displays = {}
 
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
   if (!db.kioskCredentials || typeof db.kioskCredentials !== 'object') db.kioskCredentials = {}
@@ -1085,19 +606,6 @@ export function ensureDbSchema(db) {
   if (!Array.isArray(db.webhooks)) db.webhooks = []
   if (!Array.isArray(db.satisfactionRatings)) db.satisfactionRatings = []
 
-  for (const t of Object.values(db.todayByUser)) {
-    if (t?.campus && legacyNameRewrite[t.campus]) t.campus = legacyNameRewrite[t.campus]
-  }
-  db.kioskTokens.forEach((kt) => {
-    if (kt?.campusName && legacyNameRewrite[kt.campusName]) kt.campusName = legacyNameRewrite[kt.campusName]
-  })
-  db.logbooks.forEach((lb) => {
-    if (lb?.campus && legacyNameRewrite[lb.campus]) lb.campus = legacyNameRewrite[lb.campus]
-  })
-  db.certificates.forEach((cert) => {
-    if (cert?.campus && legacyNameRewrite[cert.campus]) cert.campus = legacyNameRewrite[cert.campus]
-  })
-
   if (!Array.isArray(db.users)) db.users = []
   if (!Array.isArray(db.roster)) db.roster = []
 
@@ -1109,18 +617,14 @@ export function ensureDbSchema(db) {
 
   // Enrich user & roster fields
   db.users.forEach((u, idx) => {
-    if (u.campus && legacyNameRewrite[u.campus]) u.campus = legacyNameRewrite[u.campus]
+    if (u.campus === undefined) u.campus = null
+    if (u.campusId === undefined) u.campusId = null
     if (u.phone === undefined) u.phone = `+256 772 ${String(300 + idx).padStart(3, '0')} 0000`
     if (u.studentRef === undefined) {
       u.studentRef = u.role === 'internee' ? `IAS-2026-${String(idx + 1).padStart(4, '0')}` : null
     }
     if (u.cohortId === undefined) {
-      u.cohortId =
-        u.role === 'internee'
-          ? u.campusId === 'entebbe-hub'
-            ? 'cohort-entebbe-2026-q4'
-            : 'cohort-2026-q4'
-          : null
+      u.cohortId = null
     }
     if (u.endedAt === undefined) u.endedAt = u.role === 'internee' ? '2027-03-31' : null
     if (u.emailVerified === undefined) u.emailVerified = true
@@ -1131,7 +635,6 @@ export function ensureDbSchema(db) {
   })
 
   db.roster.forEach((r) => {
-    if (r.campus && legacyNameRewrite[r.campus]) r.campus = legacyNameRewrite[r.campus]
     const u = db.users.find((user) => user.id === r.userId || user.rosterId === r.id)
     if (u) {
       if (!r.email) r.email = u.email
@@ -1244,7 +747,7 @@ export function ensureUserToday(db, user, todayISO = isoDate(new Date())) {
       in: null,
       out: null,
       late: false,
-      campus: user.campus || 'Kampala Central Office',
+      campus: user.campus || null,
       method: null,
     }
   }

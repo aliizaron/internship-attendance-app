@@ -124,18 +124,19 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
     phone: '',
     studentRef: '',
     role: 'internee',
-    campus: campusScope || campuses[0]?.name || 'Kampala Central Office',
+    password: '',
+    campus: campusScope || campuses[0]?.name || '',
     programme: PROGRAMMES[0],
     cohortId: '',
     startedAt: new Date().toISOString().slice(0, 10),
     endedAt: '',
   })
+  const [showUserPassword, setShowUserPassword] = useState(false)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
 
   const campusNames = useMemo(() => {
-    const names = campuses.map((c) => c.name).filter(Boolean)
-    return names.length ? names : ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
+    return campuses.map((c) => c.name).filter(Boolean)
   }, [campuses])
 
   const filteredUsers = useMemo(() => {
@@ -156,13 +157,15 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
 
   const openCreate = () => {
     setFormError('')
+    setShowUserPassword(false)
     setForm({
       name: '',
       email: '',
       phone: '',
       studentRef: '',
       role: isSuperAdmin ? 'programme_admin' : 'internee',
-      campus: campusScope || campusNames[0] || 'Kampala Central Office',
+      password: '',
+      campus: campusScope || campusNames[0] || '',
       programme: PROGRAMMES[0],
       cohortId: cohorts[0]?.id || '',
       startedAt: new Date().toISOString().slice(0, 10),
@@ -173,6 +176,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
 
   const openEdit = (u) => {
     setFormError('')
+    setShowUserPassword(false)
     const normalizedRole = u.role === 'admin' ? 'programme_admin' : u.role || 'internee'
     setForm({
       name: u.name || '',
@@ -180,7 +184,8 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       phone: u.phone || '',
       studentRef: u.studentRef || '',
       role: ALL_ROLES.includes(normalizedRole) ? normalizedRole : 'internee',
-      campus: u.campus || campusScope || campusNames[0] || 'Kampala Central Office',
+      password: '',
+      campus: u.campus || campusScope || campusNames[0] || '',
       programme: u.programme || PROGRAMMES[0],
       cohortId: u.cohortId || '',
       startedAt: u.startedAt || '',
@@ -189,11 +194,23 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
     setModal({ mode: 'edit', user: u })
   }
 
+  const isAdminPasswordRole = ['programme_admin', 'super_admin', 'campus_admin'].includes(form.role)
+
   const submitUser = async (e) => {
     e?.preventDefault()
     if (!form.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       setFormError('Enter a full name and a valid email address.')
       return
+    }
+    if (isAdminPasswordRole) {
+      if (modal?.mode === 'create' && form.password.length < 8) {
+        setFormError('Enter a password of at least 8 characters for this admin account.')
+        return
+      }
+      if (modal?.mode === 'edit' && form.password && form.password.length < 8) {
+        setFormError('Password must be at least 8 characters.')
+        return
+      }
     }
     setFormError('')
     setSaving(true)
@@ -203,6 +220,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       phone: form.phone.trim() || undefined,
       studentRef: form.studentRef.trim() || undefined,
       role: form.role,
+      password: isAdminPasswordRole && form.password ? form.password : undefined,
       campus: form.campus,
       programme: form.role === 'internee' ? form.programme : undefined,
       cohortId: form.cohortId || undefined,
@@ -412,13 +430,24 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                     </td>
                     <td>
                       {!canManageUser(u) ? (
-                        <div className="row row-8" style={{ alignItems: 'center' }}>
+                        <div className="row row-8" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                           <Badge status={ADMIN_ROLES.includes(displayRole) ? 'present' : 'manual'}>
                             {ROLE_LABELS[displayRole] || displayRole}
                           </Badge>
                           <span className="caption muted">
                             {isSuperAdmin ? 'Managed by Programme Admin' : 'Super Admin authority'}
                           </span>
+                          {ADMIN_ROLES.includes(displayRole) && (
+                            <span
+                              className="caption"
+                              style={{
+                                fontSize: 11,
+                                color: u.hasPassword || u.passwordSet ? 'var(--status-present-fg)' : 'var(--text-muted)',
+                              }}
+                            >
+                              {u.hasPassword || u.passwordSet ? 'Password set' : 'No password'}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="row row-8" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -449,11 +478,22 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                               </option>
                             ))}
                           </select>
+                          {ADMIN_ROLES.includes(displayRole) && (
+                            <span
+                              className="caption"
+                              style={{
+                                fontSize: 11,
+                                color: u.hasPassword || u.passwordSet ? 'var(--status-present-fg)' : 'var(--text-muted)',
+                              }}
+                            >
+                              {u.hasPassword || u.passwordSet ? 'Password set' : 'No password'}
+                            </span>
+                          )}
                         </div>
                       )}
                     </td>
                     <td>
-                      <div className="body">{u.campus || 'Kampala Central Office'}</div>
+                      <div className="body">{u.campus || 'Unassigned'}</div>
                       {(u.startedAt || u.endedAt) && (
                         <div className="caption dim mono-sm">
                           {u.startedAt || '—'} → {u.endedAt || 'open'}
@@ -645,6 +685,9 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                     value={form.campus}
                     onChange={(e) => setForm((f) => ({ ...f, campus: e.target.value }))}
                   >
+                    {campusNames.length === 0 && (
+                      <option value="">Unassigned</option>
+                    )}
                     {campusNames.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -654,6 +697,50 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                 </Field>
               </div>
             </div>
+            {isAdminPasswordRole && (
+              <Field
+                label="Password (min 8 characters)"
+                id="u-password"
+                hint={modal.mode === 'edit' ? 'Leave blank to keep existing password' : undefined}
+              >
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="u-password"
+                    type={showUserPassword ? 'text' : 'password'}
+                    className="input"
+                    autoComplete="new-password"
+                    required={modal.mode === 'create'}
+                    minLength={8}
+                    placeholder={
+                      modal.mode === 'edit'
+                        ? 'Leave blank to keep existing password'
+                        : 'At least 8 characters'
+                    }
+                    value={form.password}
+                    style={{ paddingRight: 64 }}
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, password: e.target.value }))
+                      setFormError('')
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => setShowUserPassword((v) => !v)}
+                    aria-label={showUserPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {showUserPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </Field>
+            )}
             {form.role === 'internee' && (
               <div className="row row-12">
                 <div className="grow">

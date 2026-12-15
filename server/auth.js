@@ -549,3 +549,37 @@ function timingSafeEqualStr(a, b) {
   if (bufA.length !== bufB.length) return false
   return crypto.timingSafeEqual(bufA, bufB)
 }
+
+export function hashPassword(password) {
+  if (typeof password !== 'string' || password.length < 8) {
+    throw new Error('Password must be at least 8 characters long.')
+  }
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex')
+  return `scrypt$${salt}$${hash}`
+}
+
+export function verifyPassword(password, storedHash) {
+  if (
+    typeof password !== 'string' ||
+    !password ||
+    typeof storedHash !== 'string' ||
+    !storedHash
+  ) {
+    return false
+  }
+  const parts = storedHash.split('$')
+  if (parts.length !== 3) return false
+  const [scheme, salt, hashHex] = parts
+  if (scheme !== 'scrypt' || !salt || !hashHex) return false
+  if (!/^[0-9a-f]+$/i.test(hashHex) || hashHex.length % 2 !== 0) return false
+  try {
+    const expectedBuf = Buffer.from(hashHex, 'hex')
+    if (expectedBuf.length === 0) return false
+    const derivedBuf = crypto.scryptSync(password, salt, expectedBuf.length)
+    if (derivedBuf.length !== expectedBuf.length) return false
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf)
+  } catch {
+    return false
+  }
+}

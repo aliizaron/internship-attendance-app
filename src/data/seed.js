@@ -53,7 +53,7 @@ function makeDay(date, h) {
     in: time(Math.floor(inMin / 60), inMin % 60),
     out: time(Math.floor(outMin / 60), outMin % 60),
     status: late ? 'late' : 'present',
-    campus: 'Kampala Central Office',
+    campus: null,
     method: 'QR scan',
   }
 }
@@ -70,11 +70,11 @@ export function seedRecords(days, now = new Date()) {
       if (!days.includes(name)) continue
       const h = hash(isoDate(date) + 'status')
       if (h % 13 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: 'Kampala Central Office', method: null })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: null, method: null })
         continue
       }
       if (h % 11 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: 'Kampala Central Office', method: 'Approved leave' })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: null, method: 'Approved leave' })
         continue
       }
       const rec = makeDay(date, h)
@@ -186,8 +186,4 @@ export const REQUESTS = [
   },
 ]
 
-export const ADMIN_CAMPUSES = [
-  { name: 'Kampala Central Office', expected: 48, present: 39, late: 4, absent: 3, unaccounted: 2, display: 'online' },
-  { name: 'Entebbe Project Site', expected: 22, present: 18, late: 2, absent: 1, unaccounted: 1, display: 'online' },
-  { name: 'Jinja Regional Site', expected: 14, present: 11, late: 1, absent: 2, unaccounted: 0, display: 'offline' },
-]
+export const ADMIN_CAMPUSES = []

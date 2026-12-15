@@ -962,6 +962,35 @@ export function StoreProvider({ children }) {
     [hydrateAfterAuth],
   )
 
+  const loginWithPassword = useCallback(
+    async (email, password) => {
+      const targetEmail = String(email || '').trim().toLowerCase()
+      const res = await api.loginWithPassword({
+        email: targetEmail,
+        password: String(password || ''),
+        deviceId: getDeviceId(),
+        deviceLabel: getDeviceLabel(),
+      })
+      await hydrateAfterAuth(res)
+      return res
+    },
+    [hydrateAfterAuth],
+  )
+
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await api.changePassword({
+      currentPassword: currentPassword ? String(currentPassword) : undefined,
+      newPassword: String(newPassword || ''),
+    })
+    if (res?.user) {
+      setState((s) => ({
+        ...s,
+        profile: normalizeProfile(res.user, s.profile),
+      }))
+    }
+    return res
+  }, [])
+
   const register = useCallback(
     async (payload = {}) => {
       const res = await api.registerUser({
@@ -1486,6 +1515,8 @@ export function StoreProvider({ children }) {
     requestOtp,
     verifyOtp,
     loginWithGoogle,
+    loginWithPassword,
+    changePassword,
     logout,
     scanCode,
     checkIn,

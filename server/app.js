@@ -31,7 +31,7 @@ import {
   normalizeRole,
   pad2,
   resolveCampus,
-  sanitizeUser,
+  sanitizeUser as sanitizeDbUser,
   timeStr,
   verifyAuditLogIntegrity,
   withDb,
@@ -43,6 +43,7 @@ import {
   createOtpChallenge,
   extractBearerToken,
   getGoogleClientId,
+  hashPassword,
   isSmtpConfigured,
   isValidEmail,
   normalizeEmail,
@@ -52,6 +53,7 @@ import {
   verifyGoogleIdToken,
   verifyJwt,
   verifyOtpChallenge,
+  verifyPassword,
 } from './auth.js'
 import {
   buildKioskToken,
@@ -166,7 +168,7 @@ function provisionUser(
     email,
     name,
     role = 'internee',
-    campusName = 'Kampala Central Office',
+    campusName = null,
     programme = 'Data & Analytics',
     phone = null,
     studentRef = null,
@@ -183,7 +185,11 @@ function provisionUser(
 
   const resolvedRole = VALID_ROLES.includes(role) ? role : 'internee'
   const displayName = (name && String(name).trim()) || deriveNameFromEmail(normalized)
-  const campusObj = resolveCampus(db, campusName) || db.campuses[0]
+  const cleanCampusName =
+    campusName != null && String(campusName).trim() ? String(campusName).trim() : null
+  const campusObj =
+    (cleanCampusName ? resolveCampus(db, cleanCampusName) : null) ||
+    (Array.isArray(db.campuses) && db.campuses.length > 0 ? db.campuses[0] : null)
 
   const todayISO = isoDate(new Date())
   const nowISO = new Date().toISOString()
@@ -194,9 +200,9 @@ function provisionUser(
   const resolvedCohortId =
     cohortId ||
     (resolvedRole === 'internee'
-      ? db.cohorts?.find((c) => c.campusId === campusObj?.slug)?.id ||
+      ? (campusObj ? db.cohorts?.find((c) => c.campusId === campusObj.slug)?.id : null) ||
         db.cohorts?.[0]?.id ||
-        'cohort-2026-q4'
+        null
       : null)
   const defaultDays =
     Array.isArray(days) && days.length >= 2
@@ -213,8 +219,8 @@ function provisionUser(
     firstName: displayName.split(/\s+/)[0] || displayName,
     initials,
     role: resolvedRole,
-    campus: campusObj ? campusObj.name : 'Kampala Central Office',
-    campusId: campusObj ? campusObj.slug : 'kampala-central',
+    campus: campusObj ? campusObj.name : null,
+    campusId: campusObj ? campusObj.slug : null,
     programme,
     phone: phone || null,
     studentRef:
@@ -343,6 +349,29 @@ function findUserForRosterRow(db, row) {
   return db.users.find((u) => (row.userId && u.id === row.userId) || u.rosterId === row.id) || null
 }
 
+function sanitizeUser(user) {
+  const sanitized = sanitizeDbUser(user)
+  if (!sanitized) return null
+  const { passwordHash: _passwordHash, ...rest } = sanitized
+  return {
+    ...rest,
+    hasPassword: Boolean(user?.passwordHash),
+  }
+}
+
+function parseOptionalPassword(password) {
+  if (password === undefined || password === null || password === '') {
+    return { provided: false, value: null }
+  }
+  if (typeof password !== 'string' || password.length < 8) {
+    return {
+      provided: true,
+      error: 'Password must be at least 8 characters long.',
+    }
+  }
+  return { provided: true, value: password }
+}
+
 function setAuthCookie(res, token) {
   res.setHeader(
     'Set-Cookie',
@@ -407,7 +436,17 @@ function resolveScopedCampus(db, req, requestedCampusRef = null) {
 
   if (isCampusScopedRole(req.user.role)) {
     const ownCampus = resolveCampus(db, req.user.campusId || req.user.campus)
-    const ownSlug = ownCampus?.slug || req.user.campusId || 'kampala-central'
+    const ownSlug = ownCampus?.slug || req.user.campusId || null
+    if (!ownSlug) {
+      if (!isAll) {
+        return { errorStatus: 403, error: 'No project location assigned to your account.' }
+      }
+      return {
+        campusSlug: Array.isArray(db.campuses) && db.campuses.length > 0 ? '__unassigned__' : null,
+        campus: null,
+        scoped: true,
+      }
+    }
     if (!isAll) {
       const requested = resolveCampus(db, raw)
       if (!requested || requested.slug !== ownSlug) {
@@ -807,6 +846,11 @@ export function createApp() {
       selfRegistrationRoles: ['internee'],
       demoMode: false,
       roles: VALID_ROLES,
+      locations: (db.campuses || []).map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        name: c.name,
+      })),
       privacyNoticeVersion: cfg.privacyNoticeVersion || 'v1.0',
     })
   })
@@ -827,6 +871,7 @@ export function createApp() {
     const {
       name,
       email,
+      password,
       phone = null,
       campus = null,
       campusId = null,
@@ -842,6 +887,11 @@ export function createApp() {
     }
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: 'Enter a valid email address.' })
+    }
+
+    const parsedPassword = isGenesis ? parseOptionalPassword(password) : { provided: false, value: null }
+    if (parsedPassword.error) {
+      return res.status(400).json({ error: parsedPassword.error })
     }
 
     const rawRole =
@@ -867,7 +917,7 @@ export function createApp() {
 
     const normalizedEmail = normalizeEmail(email)
     const campusRef =
-      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Kampala Central Office'
+      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || null
     const cleanPhone = phone != null && String(phone).trim() ? String(phone).trim() : null
     const cleanProgramme =
       programme != null && String(programme).trim()
@@ -905,6 +955,9 @@ export function createApp() {
       })
       if (isFirstUser) {
         user.onboarded = true
+        if (parsedPassword.provided && parsedPassword.value) {
+          user.passwordHash = hashPassword(parsedPassword.value)
+        }
       }
 
       bindUserDevice(db, user, deviceId, deviceLabel)
@@ -932,6 +985,7 @@ export function createApp() {
           campusId: user.campusId,
           programme: user.programme,
           deviceBound: Boolean(user.deviceId),
+          hasPassword: Boolean(user.passwordHash),
         },
       })
 
@@ -1033,6 +1087,127 @@ export function createApp() {
     const token = signJwt(result.user)
     setAuthCookie(res, token)
     res.json({ token, user: sanitizeUser(result.user) })
+  })
+
+  app.post('/api/auth/password', async (req, res) => {
+    const { email, password, deviceId = null, deviceLabel = null } = req.body || {}
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' })
+    }
+    if (typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Password is required.' })
+    }
+
+    const normalizedEmail = normalizeEmail(email)
+    const result = await withDb((db) => {
+      const user = db.users.find((u) => normalizeEmail(u.email) === normalizedEmail)
+      if (!user) {
+        return { errorStatus: 401, error: 'Invalid email or password.' }
+      }
+      if (user.status === 'disabled' || user.status === 'suspended') {
+        return { errorStatus: 403, error: 'Account is disabled' }
+      }
+      if (!user.passwordHash) {
+        return {
+          errorStatus: 400,
+          error:
+            'No password set for this account. Sign in with Google or Email Code, or ask your Super Admin to set a password.',
+        }
+      }
+      if (!verifyPassword(password, user.passwordHash)) {
+        appendAuditLog(db, {
+          actorId: user.id,
+          actorName: user.name,
+          actorEmail: user.email,
+          actorRole: user.role,
+          campusId: user.campusId,
+          action: 'auth.password_failed',
+          category: 'Security',
+          targetType: 'user',
+          targetId: user.id,
+          target: user.email,
+          summary: `Failed password login attempt for ${user.email}`,
+        })
+        return { errorStatus: 401, error: 'Invalid email or password.' }
+      }
+
+      if (!user.deviceId) {
+        bindUserDevice(db, user, deviceId, deviceLabel)
+      }
+      user.lastLoginAt = new Date().toISOString()
+
+      appendAuditLog(db, {
+        actorId: user.id,
+        actorName: user.name,
+        actorEmail: user.email,
+        actorRole: user.role,
+        campusId: user.campusId,
+        action: 'auth.password_login',
+        category: 'Auth',
+        targetType: 'user',
+        targetId: user.id,
+        target: user.email,
+        summary: `${user.email} signed in with password`,
+      })
+
+      return { user }
+    })
+
+    if (result.error) {
+      return res.status(result.errorStatus || 401).json({ error: result.error })
+    }
+
+    const token = signJwt(result.user)
+    setAuthCookie(res, token)
+    res.json({ token, user: sanitizeUser(result.user) })
+  })
+
+  app.post('/api/auth/password/change', requireAuth, async (req, res) => {
+    const { currentPassword, newPassword } = req.body || {}
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters long.' })
+    }
+
+    const result = await withDb((db) => {
+      const user = db.users.find((u) => u.id === req.user.id)
+      if (!user) {
+        return { errorStatus: 404, error: 'User not found' }
+      }
+      if (user.passwordHash) {
+        if (
+          typeof currentPassword !== 'string' ||
+          !currentPassword ||
+          !verifyPassword(currentPassword, user.passwordHash)
+        ) {
+          return { errorStatus: 401, error: 'Current password is incorrect' }
+        }
+      }
+
+      user.passwordHash = hashPassword(newPassword)
+      user.passwordUpdatedAt = new Date().toISOString()
+
+      appendAuditLog(db, {
+        actorId: user.id,
+        actorName: user.name,
+        actorEmail: user.email,
+        actorRole: user.role,
+        campusId: user.campusId,
+        action: 'auth.password_changed',
+        category: 'Auth',
+        targetType: 'user',
+        targetId: user.id,
+        target: user.email,
+        summary: `${user.email} changed their password`,
+      })
+
+      return { ok: true }
+    })
+
+    if (result.error) {
+      return res.status(result.errorStatus || 400).json({ error: result.error })
+    }
+
+    res.json({ ok: true, hasPassword: true })
   })
 
   app.post('/api/auth/otp/request', async (req, res) => {
@@ -1274,28 +1449,52 @@ export function createApp() {
     return res.status(401).json({ error: 'X-Kiosk-Key or authentication required' })
   }
 
+  app.get('/api/kiosk/sites', (_req, res) => {
+    const db = loadDb()
+    res.json({
+      sites: (db.campuses || []).map((c) => ({
+        slug: c.slug,
+        name: c.name,
+        entrance: c.entrance,
+      })),
+    })
+  })
+
   app.get('/api/kiosk/token', authenticateKioskOrUser, async (req, res) => {
-    const site = String(req.query.site || req.kioskAuth?.campusSlug || req.user?.campusId || 'kampala-central')
+    const requestedSite = req.query.site || req.kioskAuth?.campusSlug || req.user?.campusId || null
     const forceNew = req.query.forceNew === 'true'
     const host = req.get('host') || 'attendance.ias.example'
 
-    const data = await withDb((db) =>
-      buildKioskToken(db, site, { host, forceNew }),
-    )
+    const data = await withDb((db) => {
+      const site = requestedSite ? String(requestedSite) : db.campuses?.[0]?.slug || ''
+      if (!site) return null
+      return buildKioskToken(db, site, { host, forceNew })
+    })
     if (!data) {
-      return res.status(404).json({ error: `Unknown kiosk site: ${site}` })
+      return res.status(404).json({
+        error: requestedSite
+          ? `Unknown kiosk site: ${requestedSite}`
+          : 'No project locations configured yet.',
+      })
     }
     res.json(data)
   })
 
   app.post('/api/kiosk/heartbeat', authenticateKioskOrUser, async (req, res) => {
-    const { site = 'kampala-central', status = 'online' } = req.body || {}
+    const { site = null, status = 'online' } = req.body || {}
     if (req.user && normalizeRole(req.user.role) === 'auditor') {
       return res.status(403).json({ error: 'Auditor role is strictly read-only.' })
     }
-    const display = await withDb((db) => recordDisplayHeartbeat(db, String(site), String(status)))
+    const display = await withDb((db) => {
+      const targetSite =
+        site || req.kioskAuth?.campusSlug || req.user?.campusId || db.campuses?.[0]?.slug || ''
+      if (!targetSite) return null
+      return recordDisplayHeartbeat(db, String(targetSite), String(status))
+    })
     if (!display) {
-      return res.status(404).json({ error: `Unknown kiosk site: ${site}` })
+      return res.status(404).json({
+        error: site ? `Unknown kiosk site: ${site}` : 'No project locations configured yet.',
+      })
     }
     res.json({ ok: true, site: display.site, status: display.status, display })
   })
@@ -1477,7 +1676,22 @@ export function createApp() {
         }
       }
 
-      const siteSlug = tokenCampus?.slug || userCampus?.slug || 'kampala-central'
+      const siteSlug =
+        tokenCampus?.slug ||
+        userCampus?.slug ||
+        (verification?.site && resolveCampus(db, verification.site)?.slug) ||
+        user.campusId ||
+        db.campuses?.[0]?.slug ||
+        null
+      if (!siteSlug) {
+        const body = {
+          ok: false,
+          outcome: 'invalid',
+          error: 'No project location configured for attendance check-in.',
+        }
+        storeIdempotentResponse(db, user.id, 'scan', idempotencyKey, 400, body)
+        return { status: 400, body }
+      }
       const cfg = getEffectiveConfig(db, siteSlug)
       const session = getOrCreateSession(db, siteSlug, eventDateISO, now)
 
@@ -1706,7 +1920,7 @@ export function createApp() {
       }
 
       // 7. Append immutable check_event + evaluate hold
-      const campusName = verification.campusName || user.campus || 'Kampala Central Office'
+      const campusName = verification.campusName || tokenCampus?.name || userCampus?.name || user.campus || null
       const shouldHold = riskScore >= 60 || isNewDevice || isOfflineDelayed
 
       if (!Array.isArray(db.checkEvents)) db.checkEvents = []
@@ -2000,7 +2214,7 @@ export function createApp() {
     if (result.idempotentReplay) {
       res.setHeader('X-Idempotent-Replay', 'true')
     } else if (result.status === 200 || result.status === 202) {
-      const scanCampusId = result.body?.checkEvent?.site || req.user.campusId || 'kampala-central'
+      const scanCampusId = result.body?.checkEvent?.site || req.user.campusId || null
       broadcastEvent(
         'attendance.scan',
         {
@@ -2077,7 +2291,12 @@ export function createApp() {
       const scope = resolveScopedCampus(db, req, site || campus || null)
       if (scope.error) return scope
 
-      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'kampala-central'
+      const resolvedCampus =
+        resolveCampus(db, scope.campusSlug || req.user.campusId) || db.campuses?.[0] || null
+      const targetSlug = resolvedCampus?.slug || null
+      if (!targetSlug) {
+        return { errorStatus: 400, error: 'No project locations configured yet.' }
+      }
       const session = getOrCreateSession(db, targetSlug, todayISO, now)
       const requestedState = ['Open', 'Late window', 'Check-out'].includes(state) ? state : 'Open'
 
@@ -2121,7 +2340,12 @@ export function createApp() {
       const scope = resolveScopedCampus(db, req, site || campus || null)
       if (scope.error) return scope
 
-      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'kampala-central'
+      const resolvedCampus =
+        resolveCampus(db, scope.campusSlug || req.user.campusId) || db.campuses?.[0] || null
+      const targetSlug = resolvedCampus?.slug || null
+      if (!targetSlug) {
+        return { errorStatus: 400, error: 'No project locations configured yet.' }
+      }
       const session = getOrCreateSession(db, targetSlug, todayISO, now)
       const cleanReason = String(reason).trim()
 
@@ -2410,7 +2634,12 @@ export function createApp() {
     const cfg = getEffectiveConfig(db, user.campusId)
     const pendingSchedule =
       user.pendingSchedule || scheduleVersions.find((v) => v.status === 'Selected') || null
-    const session = getOrCreateSession(db, user.campusId || 'kampala-central', todayISO, now)
+    const session = getOrCreateSession(
+      db,
+      user.campusId || db.campuses?.[0]?.slug || null,
+      todayISO,
+      now,
+    )
     const holiday = isHolidayOnDate(db, todayISO, user.campusId)
 
     res.json({
@@ -3210,8 +3439,8 @@ export function createApp() {
         queueId: item.id,
         personId: item.personId,
         userId: item.userId || targetUser?.id || null,
-        campus: item.campus || targetUser?.campus || 'Kampala Central Office',
-        campusId: item.campusId || targetUser?.campusId || 'kampala-central',
+        campus: item.campus || targetUser?.campus || null,
+        campusId: item.campusId || targetUser?.campusId || null,
         requestId: item.requestId || null,
         approve,
         reason: String(reason).trim(),
@@ -3317,7 +3546,7 @@ export function createApp() {
                 in: item.atTime,
                 out: null,
                 status: late ? 'late' : 'present',
-                campus: targetUser.campus || 'Kampala Central Office',
+                campus: targetUser.campus || null,
                 method: 'QR scan',
                 note: decision.reason,
               }
@@ -3373,7 +3602,7 @@ export function createApp() {
               in: atTime,
               out: idx >= 0 ? recs[idx].out : null,
               status: late ? 'late' : 'present',
-              campus: targetUser.campus || 'Kampala Central Office',
+              campus: targetUser.campus || null,
               method: 'Offline sync',
               note: decision.reason,
             }
@@ -3432,7 +3661,7 @@ export function createApp() {
                   in: null,
                   out: null,
                   status: 'excused',
-                  campus: targetUser.campus || 'Kampala Central Office',
+                  campus: targetUser.campus || null,
                   method: 'Approved leave',
                   note: decision.reason,
                 }
@@ -3442,7 +3671,7 @@ export function createApp() {
                   in: prevRec?.in || '08:00',
                   out: correctedTime || item.correctedOut || '17:00',
                   status: prevRec?.status === 'absent' ? 'present' : prevRec?.status || 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central Office',
+                  campus: prevRec?.campus || targetUser.campus || null,
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3452,7 +3681,7 @@ export function createApp() {
                   in: correctedTime || item.correctedIn || prevRec?.in || '08:00',
                   out: prevRec?.out || null,
                   status: 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central Office',
+                  campus: prevRec?.campus || targetUser.campus || null,
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3658,7 +3887,7 @@ export function createApp() {
           }
         }
 
-        const campus = body.campus || intern.campus || 'Kampala Central Office'
+        const campus = body.campus || intern.campus || null
         const record = {
           date,
           in: status === 'absent' || status === 'excused' ? null : inTime,
@@ -4554,13 +4783,18 @@ export function createApp() {
     }
     const cleanName = String(name).trim()
     const cleanSlug =
-      (slug && String(slug).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-')) ||
+      (slug && String(slug).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '')) ||
       cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    if (!cleanSlug) {
+      return res.status(400).json({ error: 'Project location slug could not be derived from name' })
+    }
 
     const outcome = await withDb((db) => {
       if (db.campuses.some((c) => c.slug === cleanSlug || c.name.toLowerCase() === cleanName.toLowerCase())) {
         return { errorStatus: 409, error: 'A project location with that name or slug already exists.' }
       }
+      const now = new Date()
+      const todayISO = isoDate(now)
       const campus = {
         id: cleanSlug,
         slug: cleanSlug,
@@ -4568,7 +4802,7 @@ export function createApp() {
         name: cleanName,
         entrance: String(entrance || address || 'Main entrance').trim(),
         address: String(address || '').trim(),
-        display: 'online',
+        display: 'offline',
         timezone: String(timezone || 'Africa/Kampala'),
         minDaysPerWeek: Number(minDaysPerWeek) || 2,
         crossMidnight: Boolean(crossMidnight),
@@ -4577,19 +4811,21 @@ export function createApp() {
       }
       db.campuses.push(campus)
 
-      const nowISO = new Date().toISOString()
-      if (!db.displays) db.displays = {}
-      db.displays[cleanSlug] = {
+      if (!db.displays || typeof db.displays !== 'object') db.displays = {}
+      const display = {
         site: cleanSlug,
         siteName: cleanName,
         entrance: campus.entrance,
-        status: 'online',
-        lastHeartbeatAt: nowISO,
-        lastRotationAt: nowISO,
+        status: 'offline',
+        lastHeartbeatAt: null,
+        lastRotationAt: null,
         rotationNonce: 0,
         uptimePct: 100,
         missedChecks: 0,
       }
+      db.displays[cleanSlug] = display
+
+      const session = getOrCreateSession(db, cleanSlug, todayISO, now)
 
       appendAuditLog(db, {
         actorId: req.user.id,
@@ -4604,11 +4840,11 @@ export function createApp() {
         afterState: campus,
       })
 
-      return { campus }
+      return { campus, display, session }
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
-    res.status(201).json({ ok: true, campus: outcome.campus })
+    res.status(201).json({ ok: true, campus: outcome.campus, display: outcome.display, session: outcome.session })
   })
 
   app.patch('/api/admin/campuses/:id', requireAuth, requireRole('programme_admin', 'admin'), async (req, res) => {
@@ -4788,7 +5024,10 @@ export function createApp() {
         const scopeErr = assertTargetCampusAccess(db, req, requestedCampus)
         if (scopeErr) return scopeErr
 
-        const campusObj = resolveCampus(db, requestedCampus) || db.campuses[0]
+        const campusObj = resolveCampus(db, requestedCampus) || db.campuses[0] || null
+        if (!campusObj) {
+          return { errorStatus: 400, error: 'Create at least one project location before creating a project team.' }
+        }
         const cohort = {
           id: `cohort-${crypto.randomBytes(4).toString('hex')}`,
           name: String(name).trim(),
@@ -4925,7 +5164,7 @@ export function createApp() {
           }
           const rowCampus = row.campus || row.campusId || cohort.campusId
           const targetCampus = resolveCampus(db, rowCampus) || resolveCampus(db, cohort.campusId)
-          if (isCampusScopedRole(req.user.role) && targetCampus.slug !== req.user.campusId) {
+          if (isCampusScopedRole(req.user.role) && targetCampus?.slug !== req.user.campusId) {
             errors.push({ row: idx + 1, email, error: 'Project location outside your scope' })
             return
           }
@@ -4936,7 +5175,7 @@ export function createApp() {
             email,
             name,
             role: 'internee',
-            campusName: targetCampus.slug,
+            campusName: targetCampus?.slug || null,
             programme: row.programme || (hasSpecificTrack ? cohort.programme : 'Data & Analytics'),
             phone: row.phone || null,
             studentRef: row.studentRef || null,
@@ -5118,7 +5357,8 @@ export function createApp() {
         name,
         email,
         role = 'internee',
-        campus = 'Kampala Central Office',
+        campus = null,
+        campusId = null,
         programme = 'Data & Analytics',
         days,
         phone = null,
@@ -5126,6 +5366,7 @@ export function createApp() {
         cohortId = null,
         startedAt = null,
         endedAt = null,
+        password,
       } = req.body || {}
 
       if (!name || !String(name).trim()) {
@@ -5136,6 +5377,10 @@ export function createApp() {
       }
       if (!VALID_ROLES.includes(role)) {
         return res.status(400).json({ error: `Role must be one of: ${VALID_ROLES.join(', ')}` })
+      }
+      const parsedPassword = parseOptionalPassword(password)
+      if (parsedPassword.error) {
+        return res.status(400).json({ error: parsedPassword.error })
       }
       const normalizedRole = normalizeRole(role)
       if (isSuperAdminRole(req.user.role)) {
@@ -5172,14 +5417,19 @@ export function createApp() {
             }
           }
         }
-        const scopeErr = assertTargetCampusAccess(db, req, campus)
+        const requestedCampus =
+          (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || null
+        const effectiveCampusRef =
+          requestedCampus ||
+          (isCampusScopedRole(req.user.role) ? req.user.campusId || req.user.campus : null)
+        const scopeErr = assertTargetCampusAccess(db, req, effectiveCampusRef)
         if (scopeErr) return scopeErr
 
         const { user } = provisionUser(db, {
           email: normalized,
           name: String(name).trim(),
           role,
-          campusName: campus,
+          campusName: effectiveCampusRef,
           programme,
           phone,
           studentRef,
@@ -5188,6 +5438,9 @@ export function createApp() {
           startedAt,
           endedAt,
         })
+        if (parsedPassword.provided && parsedPassword.value) {
+          user.passwordHash = hashPassword(parsedPassword.value)
+        }
 
         if (user.role === 'internee') {
           if (!Array.isArray(db.roster)) db.roster = []
@@ -5232,7 +5485,12 @@ export function createApp() {
           targetType: 'user',
           targetId: user.id,
           summary: `${req.user.name} created ${role} account for ${user.name} (${user.email})`,
-          details: { userId: user.id, role: user.role, campus: user.campus },
+          details: {
+            userId: user.id,
+            role: user.role,
+            campus: user.campus,
+            hasPassword: Boolean(user.passwordHash),
+          },
         })
 
         return { user: sanitizeUser(user) }
@@ -5261,6 +5519,7 @@ export function createApp() {
         phone,
         studentRef,
         cohortId,
+        password,
       } = req.body || {}
 
       if (role !== undefined && !VALID_ROLES.includes(role)) {
@@ -5268,6 +5527,10 @@ export function createApp() {
       }
       if (status !== undefined && !['active', 'disabled', 'suspended'].includes(status)) {
         return res.status(400).json({ error: "Status must be 'active', 'disabled', or 'suspended'" })
+      }
+      const parsedPassword = parseOptionalPassword(password)
+      if (parsedPassword.error) {
+        return res.status(400).json({ error: parsedPassword.error })
       }
 
       const outcome = await withDb((db) => {
@@ -5352,16 +5615,29 @@ export function createApp() {
           }
         }
         if (campus !== undefined) {
-          const campusObj = resolveCampus(db, campus)
-          if (!campusObj) return { errorStatus: 400, error: `Unknown project location: ${campus}` }
-          const nextScopeErr = assertTargetCampusAccess(db, req, campusObj.slug)
-          if (nextScopeErr) return nextScopeErr
-          user.campus = campusObj.name
-          user.campusId = campusObj.slug
+          const cleanCampus = campus == null ? '' : String(campus).trim()
+          if (!cleanCampus) {
+            if (isCampusScopedRole(req.user.role) && db.campuses.length > 0) {
+              return { errorStatus: 403, error: 'Cannot remove project location assignment.' }
+            }
+            user.campus = null
+            user.campusId = null
+          } else {
+            const campusObj = resolveCampus(db, cleanCampus)
+            if (!campusObj) return { errorStatus: 400, error: `Unknown project location: ${campus}` }
+            const nextScopeErr = assertTargetCampusAccess(db, req, campusObj.slug)
+            if (nextScopeErr) return nextScopeErr
+            user.campus = campusObj.name
+            user.campusId = campusObj.slug
+          }
         }
         if (Array.isArray(days) && days.length >= 2 && !days.includes('Sun')) {
           const cleaned = days.filter((d) => VALID_SCHEDULE_DAYS.includes(d))
           if (cleaned.length >= 2) user.days = cleaned
+        }
+        if (parsedPassword.provided && parsedPassword.value) {
+          user.passwordHash = hashPassword(parsedPassword.value)
+          user.passwordUpdatedAt = new Date().toISOString()
         }
 
         const rosterRow = findRosterRowForUser(db, user)
@@ -5389,7 +5665,15 @@ export function createApp() {
           targetType: 'user',
           targetId: user.id,
           summary: `${req.user.name} updated user ${user.email}`,
-          details: { name, role, campus, programme, status, deviceApproved },
+          details: {
+            name,
+            role,
+            campus,
+            programme,
+            status,
+            deviceApproved,
+            passwordUpdated: Boolean(parsedPassword.provided && parsedPassword.value),
+          },
         })
 
         return { user: sanitizeUser(user) }
@@ -5516,7 +5800,7 @@ export function createApp() {
           userId: qItem.userId,
           name: qItem.name,
           campus: qItem.campus,
-          campusId: qItem.campusId || resolveCampus(db, qItem.campus)?.slug || 'kampala-central',
+          campusId: qItem.campusId || resolveCampus(db, qItem.campus)?.slug || null,
           severity: Number(qItem.riskScore || 0) >= 60 ? 'high' : 'medium',
           riskScore: Number(qItem.riskScore || req.body?.riskScore || 40),
           flags: Array.isArray(qItem.flags) ? qItem.flags : req.body?.flags || [qItem.category],

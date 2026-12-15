@@ -21,7 +21,6 @@ const NAV = [
   { to: '/supervisor/display', label: 'Display', icon: 'monitor', match: ['/supervisor/display'] },
 ]
 
-const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 const STATUSES = ['All', 'Present', 'Late', 'Excused', 'Half-day', 'Absent']
 
 const MANUAL_REASONS = [
@@ -152,7 +151,7 @@ export function SupervisorShell({ children, queueCount, active }) {
     ...rawUser,
     name,
     initials: rawUser.initials || initialsFor(name),
-    campus: rawUser.campus || 'Kampala Central Office',
+    campus: rawUser.campus || '',
     role,
   }
 
@@ -379,8 +378,20 @@ export function Roster() {
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
-  const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Kampala Central Office'
+  const lockedCampus = profile.campus || ''
+  const isCampusLocked = (role === 'supervisor' || role === 'campus_admin') && Boolean(lockedCampus)
+
+  const campusOptions = useMemo(() => {
+    const names = new Set()
+    ;(displays || []).forEach((d) => {
+      const n = d?.name || d?.campus || d?.siteName
+      if (n) names.add(n)
+    })
+    ;(roster || []).forEach((p) => {
+      if (p?.campus) names.add(p.campus)
+    })
+    return ['All locations', ...Array.from(names)]
+  }, [displays, roster])
 
   const [query, setQuery] = useState('')
   const [campusFilter, setCampusFilter] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
@@ -465,7 +476,7 @@ export function Roster() {
   const campusRoster = useMemo(
     () =>
       roster.filter(
-        (p) => effectiveCampus === 'All locations' || (p.campus || 'Kampala Central Office') === effectiveCampus,
+        (p) => effectiveCampus === 'All locations' || (p.campus || '') === effectiveCampus,
       ),
     [roster, effectiveCampus],
   )
@@ -483,7 +494,7 @@ export function Roster() {
   const campusQueue = useMemo(
     () =>
       queue.filter(
-        (q) => effectiveCampus === 'All locations' || (q.campus || 'Kampala Central Office') === effectiveCampus,
+        (q) => effectiveCampus === 'All locations' || (q.campus || '') === effectiveCampus,
       ),
     [queue, effectiveCampus],
   )
@@ -554,7 +565,7 @@ export function Roster() {
       const csv = toCsv(rows, [
         { label: 'Name', value: (r) => r.name },
         { label: 'Programme', value: (r) => r.programme },
-        { label: 'Project Location', value: (r) => r.campus || 'Kampala Central Office' },
+        { label: 'Project Location', value: (r) => r.campus || 'Unassigned' },
         { label: 'Status', value: (r) => r.status },
         { label: 'In', value: (r) => r.in },
         { label: 'Out', value: (r) => r.out },
@@ -883,7 +894,7 @@ export function Roster() {
                 {isCampusLocked ? (
                   <option value={lockedCampus}>{lockedCampus} (Locked)</option>
                 ) : (
-                  CAMPUSES.map((c) => (
+                  campusOptions.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
