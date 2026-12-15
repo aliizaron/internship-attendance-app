@@ -10,11 +10,58 @@ import { parseISO, shortDate } from '../lib/format.js'
 const FILTER_PILLS = [
   { id: 'all', label: 'All' },
   { id: 'hackathon', label: 'Hackathon' },
-  { id: 'conference', label: 'Event / Summit' },
+  { id: 'conference', label: 'Conference' },
   { id: 'workplace', label: 'Workplace' },
   { id: 'occasion', label: 'Occasion' },
   { id: 'workshop', label: 'Workshop' },
 ]
+
+const DURATION_PILLS = [
+  { id: 'all', label: 'All durations' },
+  { id: 'short', label: 'Short (hrs)' },
+  { id: 'single_day', label: 'Single day' },
+  { id: 'multi_day', label: 'Multi-day' },
+  { id: 'multi_week', label: 'Multi-week' },
+  { id: 'multi_month', label: 'Multi-month' },
+]
+
+const DURATION_META = {
+  short: {
+    key: 'short',
+    label: 'Short (hrs)',
+    bg: '#eef6f7',
+    fg: 'var(--teal-600)',
+    border: '#cde1e5',
+  },
+  single_day: {
+    key: 'single_day',
+    label: 'Single day',
+    bg: 'var(--status-manual-bg)',
+    fg: 'var(--slate-700)',
+    border: 'var(--line)',
+  },
+  multi_day: {
+    key: 'multi_day',
+    label: 'Multi-day',
+    bg: 'var(--status-excused-bg)',
+    fg: 'var(--status-excused-fg)',
+    border: '#cddff0',
+  },
+  multi_week: {
+    key: 'multi_week',
+    label: 'Multi-week',
+    bg: 'var(--amber-100)',
+    fg: 'var(--amber-600)',
+    border: '#ecd7b6',
+  },
+  multi_month: {
+    key: 'multi_month',
+    label: 'Multi-month',
+    bg: '#f1eaf8',
+    fg: '#5b3a82',
+    border: '#dfd2ee',
+  },
+}
 
 const ROLE_BADGES = ['Participant', 'Hacker', 'Speaker', 'VIP', 'Staff', 'Guest']
 
@@ -144,6 +191,97 @@ function normalizeEventType(rawType) {
   return 'conference'
 }
 
+function parseClockMinutes(raw) {
+  const match = String(raw || '')
+    .trim()
+    .match(/^(\d{1,2}):(\d{2})/)
+  if (!match) return null
+  return Number(match[1]) * 60 + Number(match[2])
+}
+
+function diffDaysInclusive(startStr, endStr) {
+  if (!startStr || !endStr) return 1
+  const a = parseISO(String(startStr).slice(0, 10))
+  const b = parseISO(String(endStr).slice(0, 10))
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 1
+  const diff = Math.round((b.getTime() - a.getTime()) / 86400000)
+  return Math.max(1, diff + 1)
+}
+
+function normalizeDurationType(raw) {
+  const explicit = String(
+    raw.durationType || raw.duration_type || raw.durationCategory || '',
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+
+  if (explicit === 'short' || explicit === 'hours' || explicit === 'hourly' || explicit === 'short_hours') {
+    return 'short'
+  }
+  if (explicit === 'single_day' || explicit === 'day' || explicit === '1_day' || explicit === 'one_day') {
+    return 'single_day'
+  }
+  if (explicit === 'multi_day' || explicit === 'days') {
+    return 'multi_day'
+  }
+  if (explicit === 'multi_week' || explicit === 'weeks') {
+    return 'multi_week'
+  }
+  if (explicit === 'multi_month' || explicit === 'months') {
+    return 'multi_month'
+  }
+
+  const startDate = raw.startDate || raw.date || ''
+  const endDate = raw.endDate || ''
+  if (startDate && endDate && String(startDate).slice(0, 10) !== String(endDate).slice(0, 10)) {
+    const days = diffDaysInclusive(startDate, endDate)
+    if (days >= 28) return 'multi_month'
+    if (days >= 7) return 'multi_week'
+    return 'multi_day'
+  }
+
+  const startMin = parseClockMinutes(raw.startTime)
+  const endMin = parseClockMinutes(raw.endTime)
+  if (startMin !== null && endMin !== null && endMin > startMin) {
+    const hrs = (endMin - startMin) / 60
+    if (hrs <= 4) return 'short'
+  }
+  return 'single_day'
+}
+
+function deriveDurationLabel(raw, durationType) {
+  const explicit = String(raw.durationLabel || raw.duration_label || '').trim()
+  if (explicit) return explicit
+
+  const startDate = raw.startDate || raw.date || ''
+  const endDate = raw.endDate || ''
+  if (startDate && endDate && String(startDate).slice(0, 10) !== String(endDate).slice(0, 10)) {
+    const days = diffDaysInclusive(startDate, endDate)
+    if (durationType === 'multi_month' || days >= 28) {
+      const months = Math.max(1, Math.round(days / 30))
+      return `${months} ${months === 1 ? 'month' : 'months'}`
+    }
+    if (durationType === 'multi_week' || days >= 7) {
+      const weeks = Math.max(1, Math.round(days / 7))
+      return `${weeks} ${weeks === 1 ? 'week' : 'weeks'}`
+    }
+    return `${days} days`
+  }
+
+  if (durationType === 'short') {
+    const startMin = parseClockMinutes(raw.startTime)
+    const endMin = parseClockMinutes(raw.endTime)
+    if (startMin !== null && endMin !== null && endMin > startMin) {
+      const hrs = Math.round(((endMin - startMin) / 60) * 10) / 10
+      return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'} · Short`
+    }
+    return 'Short (hrs)'
+  }
+
+  return DURATION_META[durationType]?.label || 'Single day'
+}
+
 function formatDateLabel(rawDate) {
   if (!rawDate) return ''
   const str = String(rawDate).trim()
@@ -176,7 +314,16 @@ function formatTimePart(raw) {
 }
 
 function formatDateTimeWindow(raw) {
-  const datePart = formatDateLabel(raw.date || raw.startDate || raw.startsAt)
+  const startRaw = raw.startDate || raw.date || raw.startsAt
+  const endRaw = raw.endDate || ''
+  const startDay = startRaw ? String(startRaw).slice(0, 10) : ''
+  const endDay = endRaw ? String(endRaw).slice(0, 10) : ''
+  const isRange = Boolean(startDay && endDay && startDay !== endDay)
+
+  const datePart = isRange
+    ? `${formatDateLabel(startRaw)} → ${formatDateLabel(endRaw)}`
+    : formatDateLabel(startRaw)
+
   const explicitWindow = raw.timeWindow || raw.window || ''
   if (explicitWindow) {
     return datePart ? `${datePart} · ${explicitWindow}` : explicitWindow
@@ -186,6 +333,58 @@ function formatDateTimeWindow(raw) {
   const timePart = start && end ? `${start} – ${end}` : start || end || ''
   if (datePart && timePart) return `${datePart} · ${timePart}`
   return datePart || timePart || 'Schedule TBA'
+}
+
+function formatElapsed(isoStart, nowMs) {
+  if (!isoStart) return '00:00'
+  const startMs = new Date(isoStart).getTime()
+  if (Number.isNaN(startMs)) return '00:00'
+  const totalSec = Math.max(0, Math.floor((nowMs - startMs) / 1000))
+  const hrs = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  const secs = totalSec % 60
+  const pad = (n) => String(n).padStart(2, '0')
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`
+}
+
+function getLiveElapsedMinutes(activeSession, nowMs) {
+  if (!activeSession?.checkInAt) return 0
+  const startMs = new Date(activeSession.checkInAt).getTime()
+  if (Number.isNaN(startMs)) return 0
+  return Math.max(0, (nowMs - startMs) / 60000)
+}
+
+function formatHoursDecimal(minutes) {
+  return (Math.max(0, Number(minutes) || 0) / 60).toFixed(1)
+}
+
+function formatDurationMinutes(minutes) {
+  const m = Math.max(0, Number(minutes) || 0)
+  if (m < 1) return '< 1 min'
+  const rounded = Math.round(m)
+  if (rounded < 60) return `${rounded} min`
+  const hrs = Math.floor(rounded / 60)
+  const rem = rounded % 60
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`
+}
+
+function normalizeSession(s, idx) {
+  if (!s || typeof s !== 'object') return null
+  const checkInAt = s.checkInAt || s.checkedInAt || s.startedAt || null
+  const checkOutAt = s.checkOutAt || s.checkedOutAt || s.endedAt || null
+  const date = s.date || (checkInAt ? String(checkInAt).slice(0, 10) : '')
+  const durationMinutes =
+    s.durationMinutes !== undefined && s.durationMinutes !== null
+      ? Number(s.durationMinutes) || 0
+      : null
+  return {
+    id: s.id || `sess-${idx}-${checkInAt || 'open'}`,
+    date,
+    checkInAt,
+    checkOutAt,
+    durationMinutes,
+    isActive: !checkOutAt,
+  }
 }
 
 function normalizeRegistration(raw, eventId, eventCode, profile) {
@@ -210,7 +409,16 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
     .trim()
     .toLowerCase()
 
-  const isCheckedIn =
+  const sessions = Array.isArray(src.sessions)
+    ? src.sessions.map(normalizeSession).filter(Boolean)
+    : []
+
+  const hasExplicitActiveField = Object.prototype.hasOwnProperty.call(src, 'activeSession')
+  const activeSession = hasExplicitActiveField
+    ? normalizeSession(src.activeSession, 0)
+    : sessions.find((s) => s.isActive) || null
+
+  const legacyCheckedIn =
     statusRaw === 'checked_in' ||
     statusRaw === 'checked-in' ||
     statusRaw === 'checkedin' ||
@@ -218,14 +426,34 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
     Boolean(src.checkedIn || src.checkedInAt || raw.checkedIn)
 
   const isRegistered =
-    isCheckedIn ||
+    Boolean(activeSession) ||
+    sessions.length > 0 ||
+    legacyCheckedIn ||
     statusRaw === 'registered' ||
     statusRaw === 'confirmed' ||
     statusRaw === 'rsvp' ||
+    statusRaw === 'checked_out' ||
     Boolean(nested && Object.keys(nested).length > 0) ||
     Boolean(raw.registered || raw.isRegistered)
 
   if (!isRegistered) return null
+
+  const sessionsAttended =
+    src.sessionsAttended !== undefined && src.sessionsAttended !== null
+      ? Math.max(0, Number(src.sessionsAttended) || 0)
+      : sessions.length > 0
+        ? sessions.length
+        : activeSession || legacyCheckedIn
+          ? 1
+          : 0
+
+  const totalMinutesSpent =
+    src.totalMinutesSpent !== undefined && src.totalMinutesSpent !== null
+      ? Math.max(0, Number(src.totalMinutesSpent) || 0)
+      : sessions.reduce((sum, s) => sum + (Number(s.durationMinutes) || 0), 0)
+
+  const isLiveCheckedIn = Boolean(activeSession)
+  const isCheckedIn = isLiveCheckedIn || (!hasExplicitActiveField && legacyCheckedIn)
 
   const badgeType =
     src.badgeType || src.role || src.track || raw.badgeType || raw.myRole || 'Participant'
@@ -253,10 +481,15 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
 
   return {
     id: src.id || `reg-${eventId}`,
-    status: isCheckedIn ? 'checked_in' : 'registered',
+    status: isLiveCheckedIn ? 'checked_in' : sessionsAttended > 0 ? 'attended' : 'registered',
     isRegistered: true,
     isCheckedIn,
-    checkedInAt: src.checkedInAt || raw.checkedInAt || null,
+    isLiveCheckedIn,
+    activeSession,
+    sessions,
+    sessionsAttended,
+    totalMinutesSpent,
+    checkedInAt: activeSession?.checkInAt || src.checkedInAt || raw.checkedInAt || null,
     registeredAt: src.registeredAt || src.createdAt || null,
     badgeType,
     teamName,
@@ -270,6 +503,21 @@ function normalizeEvent(raw, profile) {
   const code = String(raw.code || raw.eventCode || raw.joinCode || '').trim()
   const typeKey = normalizeEventType(raw.type || raw.mode || raw.category)
   const typeMeta = TYPE_META[typeKey] || TYPE_META.conference
+  const durationType = normalizeDurationType(raw)
+  const durationMeta = DURATION_META[durationType] || DURATION_META.single_day
+  const durationLabel = deriveDurationLabel(raw, durationType)
+
+  const expectedSessionsRaw = raw.expectedSessions ?? raw.expected_sessions ?? raw.totalSessions
+  const expectedSessions =
+    expectedSessionsRaw !== undefined && expectedSessionsRaw !== null && Number(expectedSessionsRaw) > 0
+      ? Math.max(1, Math.round(Number(expectedSessionsRaw)))
+      : durationType === 'multi_month'
+        ? 12
+        : durationType === 'multi_week'
+          ? 6
+          : durationType === 'multi_day'
+            ? Math.max(2, diffDaysInclusive(raw.startDate || raw.date, raw.endDate))
+            : 1
 
   const venueParts = [raw.venue || raw.location, raw.campus || raw.site]
     .map((v) => String(v || '').trim())
@@ -308,6 +556,12 @@ function normalizeEvent(raw, profile) {
     code,
     typeKey,
     typeMeta,
+    durationType,
+    durationMeta,
+    durationLabel,
+    expectedSessions,
+    startDate: raw.startDate || raw.date || '',
+    endDate: raw.endDate || '',
     title: raw.title || raw.name || 'Untitled Event',
     description: raw.description || raw.summary || '',
     venueLabel,
@@ -328,6 +582,7 @@ export function Events() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [activeFilter, setActiveFilter] = useState('all')
+  const [durationFilter, setDurationFilter] = useState('all')
 
   // Walk-in event code state
   const [walkInCode, setWalkInCode] = useState('')
@@ -339,10 +594,13 @@ export function Events() {
   const [teamName, setTeamName] = useState('')
   const [registerBusy, setRegisterBusy] = useState(false)
 
-  // QR Pass & Self Check-In modal state
+  // QR Pass, independent Check-In / Check-Out & Certificate state
   const [passEventId, setPassEventId] = useState(null)
-  const [checkinBusyId, setCheckinBusyId] = useState(null)
+  const [busyActionByEvent, setBusyActionByEvent] = useState({})
   const [downloadingId, setDownloadingId] = useState(null)
+
+  // Live 1-second clock (runs only when 1+ active sessions exist)
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const loadEvents = useCallback(
     async ({ silent = false } = {}) => {
@@ -375,29 +633,55 @@ export function Events() {
     loadEvents()
   }, [loadEvents])
 
+  const activeCheckedInEvents = useMemo(
+    () => events.filter((ev) => Boolean(ev.registration?.activeSession)),
+    [events],
+  )
+
+  useEffect(() => {
+    if (activeCheckedInEvents.length === 0) return undefined
+    setNowMs(Date.now())
+    const timer = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [activeCheckedInEvents.length])
+
   const filteredEvents = useMemo(() => {
-    if (activeFilter === 'all') return events
-    return events.filter((ev) => ev.typeKey === activeFilter)
-  }, [events, activeFilter])
+    return events.filter((ev) => {
+      if (activeFilter !== 'all' && ev.typeKey !== activeFilter) return false
+      if (durationFilter !== 'all' && ev.durationType !== durationFilter) return false
+      return true
+    })
+  }, [events, activeFilter, durationFilter])
 
   const summaryCounts = useMemo(() => {
     let registered = 0
-    let checkedIn = 0
+    let liveActive = 0
     for (const ev of events) {
-      if (ev.registration?.isCheckedIn) {
-        checkedIn++
-        registered++
-      } else if (ev.registration?.isRegistered) {
+      if (ev.registration?.isRegistered) {
         registered++
       }
+      if (ev.registration?.activeSession) {
+        liveActive++
+      }
     }
-    return { total: events.length, registered, checkedIn }
+    return { total: events.length, registered, liveActive }
   }, [events])
 
   const activePassEvent = useMemo(
     () => events.find((ev) => ev.id === passEventId) || null,
     [events, passEventId],
   )
+
+  const setEventBusy = useCallback((eventId, action) => {
+    setBusyActionByEvent((prev) => {
+      if (!action) {
+        const next = { ...prev }
+        delete next[eventId]
+        return next
+      }
+      return { ...prev, [eventId]: action }
+    })
+  }, [])
 
   const applyServerUpdate = useCallback(
     (eventId, responsePayload, fallbackRegPatch = null) => {
@@ -412,22 +696,30 @@ export function Events() {
               {
                 ...ev.raw,
                 ...updatedRaw,
-                registration: regRaw || updatedRaw.registration || ev.raw.registration,
+                myRegistration:
+                  regRaw ||
+                  updatedRaw.myRegistration ||
+                  updatedRaw.registration ||
+                  ev.raw.myRegistration,
               },
               profile,
             )
           }
           const nextReg = regRaw
-            ? normalizeRegistration({ registration: regRaw }, ev.id, ev.code, profile)
+            ? normalizeRegistration({ myRegistration: regRaw }, ev.id, ev.code, profile)
             : fallbackRegPatch
               ? { ...(ev.registration || {}), ...fallbackRegPatch }
               : ev.registration
-          const wasCheckedIn = Boolean(ev.registration?.isCheckedIn)
-          const nowCheckedIn = Boolean(nextReg?.isCheckedIn)
+          const wasActive = Boolean(ev.registration?.activeSession)
+          const nowActive = Boolean(nextReg?.activeSession)
           return {
             ...ev,
             checkedInCount:
-              !wasCheckedIn && nowCheckedIn ? ev.checkedInCount + 1 : ev.checkedInCount,
+              !wasActive && nowActive
+                ? ev.checkedInCount + 1
+                : wasActive && !nowActive
+                  ? Math.max(0, ev.checkedInCount - 1)
+                  : ev.checkedInCount,
             registeredCount:
               !ev.registration?.isRegistered && nextReg?.isRegistered
                 ? ev.registeredCount + 1
@@ -460,6 +752,16 @@ export function Events() {
     })
   }, [])
 
+  const callCheckout = useCallback(async (eventId, payload = {}) => {
+    if (typeof api?.checkoutEvent === 'function') {
+      return api.checkoutEvent(eventId, payload)
+    }
+    return authedFetch(`/api/events/${encodeURIComponent(eventId)}/checkout`, {
+      method: 'POST',
+      body: payload,
+    })
+  }, [])
+
   const openRsvpModal = (ev) => {
     setRsvpEvent(ev)
     setSelectedBadge('Participant')
@@ -476,6 +778,7 @@ export function Events() {
       role: selectedBadge,
       track: selectedBadge,
       teamName: teamName.trim() || undefined,
+      team: teamName.trim() || undefined,
       organization: teamName.trim() || undefined,
     }
     try {
@@ -486,6 +789,11 @@ export function Events() {
         status: 'registered',
         isRegistered: true,
         isCheckedIn: false,
+        isLiveCheckedIn: false,
+        activeSession: null,
+        sessions: [],
+        sessionsAttended: 0,
+        totalMinutesSpent: 0,
         badgeType: selectedBadge,
         teamName: teamName.trim(),
         passCode: res?.passCode || fallbackPassCode,
@@ -510,26 +818,82 @@ export function Events() {
   }
 
   const handleSelfCheckIn = async (ev) => {
-    if (!ev || checkinBusyId) return
-    setCheckinBusyId(ev.id)
+    if (!ev || busyActionByEvent[ev.id]) return
+    setEventBusy(ev.id, 'checkin')
     try {
       const res = await callCheckin(ev.id, {
         passCode: ev.registration?.passCode,
         code: ev.code || undefined,
         method: 'self_checkin',
       })
+      const nowIso = res?.session?.checkInAt || res?.checkedInAt || new Date().toISOString()
+      const optimisticSession = {
+        id: res?.session?.id || `sess-live-${Date.now()}`,
+        date: nowIso.slice(0, 10),
+        checkInAt: nowIso,
+        checkOutAt: null,
+        durationMinutes: 0,
+        isActive: true,
+      }
+      const prevSessions = ev.registration?.sessions || []
       applyServerUpdate(ev.id, res, {
         status: 'checked_in',
         isRegistered: true,
         isCheckedIn: true,
-        checkedInAt: res?.checkedInAt || new Date().toISOString(),
+        isLiveCheckedIn: true,
+        activeSession: optimisticSession,
+        sessions: [...prevSessions, optimisticSession],
+        sessionsAttended: Math.max((ev.registration?.sessionsAttended || 0) + 1, prevSessions.length + 1),
+        checkedInAt: nowIso,
       })
       showToast(`Checked in to ${ev.title}`)
       loadEvents({ silent: true })
     } catch (err) {
       showToast(err?.message || 'Could not check in right now')
     } finally {
-      setCheckinBusyId(null)
+      setEventBusy(ev.id, null)
+    }
+  }
+
+  const handleCheckOut = async (ev) => {
+    if (!ev || busyActionByEvent[ev.id]) return
+    setEventBusy(ev.id, 'checkout')
+    try {
+      const res = await callCheckout(ev.id, {
+        passCode: ev.registration?.passCode,
+        code: ev.code || undefined,
+      })
+      const active = ev.registration?.activeSession
+      const nowIso = res?.session?.checkOutAt || new Date().toISOString()
+      const elapsedMins =
+        res?.session?.durationMinutes ??
+        (active?.checkInAt ? Math.max(1, Math.round(getLiveElapsedMinutes(active, Date.now()))) : 0)
+      const prevSessions = ev.registration?.sessions || []
+      const updatedSessions = prevSessions.map((s) =>
+        s.isActive || (active && s.id === active.id)
+          ? { ...s, checkOutAt: nowIso, durationMinutes: elapsedMins, isActive: false }
+          : s,
+      )
+      applyServerUpdate(ev.id, res, {
+        status: 'attended',
+        isRegistered: true,
+        isCheckedIn: false,
+        isLiveCheckedIn: false,
+        activeSession: null,
+        sessions: updatedSessions,
+        sessionsAttended: Math.max(ev.registration?.sessionsAttended || 0, updatedSessions.length, 1),
+        totalMinutesSpent: (ev.registration?.totalMinutesSpent || 0) + elapsedMins,
+      })
+      showToast(
+        elapsedMins > 0
+          ? `Checked out of ${ev.title} (${formatDurationMinutes(elapsedMins)})`
+          : `Checked out of ${ev.title}`,
+      )
+      loadEvents({ silent: true })
+    } catch (err) {
+      showToast(err?.message || 'Could not check out right now')
+    } finally {
+      setEventBusy(ev.id, null)
     }
   }
 
@@ -551,7 +915,7 @@ export function Events() {
       )
 
       if (matched) {
-        if (matched.registration?.isCheckedIn) {
+        if (matched.registration?.activeSession) {
           showToast(`Already checked in to ${matched.title}`)
           setWalkInCode('')
           setPassEventId(matched.id)
@@ -564,6 +928,7 @@ export function Events() {
             code: cleanCode,
             badgeType: 'Participant',
             role: 'Participant',
+            track: 'Participant',
             walkIn: true,
           })
         }
@@ -575,11 +940,26 @@ export function Events() {
           walkIn: true,
         })
 
+        const nowIso = checkinRes?.session?.checkInAt || checkinRes?.checkedInAt || new Date().toISOString()
+        const optimisticSession = {
+          id: checkinRes?.session?.id || `sess-walkin-${Date.now()}`,
+          date: nowIso.slice(0, 10),
+          checkInAt: nowIso,
+          checkOutAt: null,
+          durationMinutes: 0,
+          isActive: true,
+        }
+
         applyServerUpdate(matched.id, checkinRes || regRes, {
           id: `reg-${matched.id}`,
           status: 'checked_in',
           isRegistered: true,
           isCheckedIn: true,
+          isLiveCheckedIn: true,
+          activeSession: optimisticSession,
+          sessions: [...(matched.registration?.sessions || []), optimisticSession],
+          sessionsAttended: (matched.registration?.sessionsAttended || 0) + 1,
+          totalMinutesSpent: matched.registration?.totalMinutesSpent || 0,
           badgeType: matched.registration?.badgeType || 'Participant',
           passCode: regRes?.passCode || matched.registration?.passCode || `EVT-${cleanCode}`,
           passPayload:
@@ -592,7 +972,7 @@ export function Events() {
               passCode: `EVT-${cleanCode}`,
               badgeType: 'Participant',
             }),
-          checkedInAt: checkinRes?.checkedInAt || new Date().toISOString(),
+          checkedInAt: nowIso,
         })
 
         setWalkInCode('')
@@ -612,6 +992,7 @@ export function Events() {
             code: cleanCode,
             badgeType: 'Participant',
             role: 'Participant',
+            track: 'Participant',
             walkIn: true,
           })
           const targetId = regRes?.event?.id || regRes?.eventId || cleanCode
@@ -684,8 +1065,27 @@ export function Events() {
     }
   }
 
+  const hasActiveFilters = activeFilter !== 'all' || durationFilter !== 'all'
+
   return (
     <PhoneShell active="events">
+      <style>{`
+        @keyframes evtLivePulse {
+          0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(31, 111, 74, 0.55); }
+          70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(31, 111, 74, 0); }
+          100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(31, 111, 74, 0); }
+        }
+        .evt-live-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 999px;
+          background: #1f6f4a;
+          display: inline-block;
+          flex: none;
+          animation: evtLivePulse 1.8s ease-out infinite;
+        }
+      `}</style>
+
       <div className="app-header">
         <div className="row row-8">
           <button
@@ -700,7 +1100,7 @@ export function Events() {
             <h1 className="page-title" style={{ fontSize: 22, lineHeight: '26px' }}>
               Events &amp; Occasions
             </h1>
-            <div className="caption muted">Hackathons, summits, workshops &amp; passes</div>
+            <div className="caption muted">Multi-event check-in, passes &amp; hours</div>
           </div>
         </div>
         <button
@@ -715,10 +1115,126 @@ export function Events() {
       </div>
 
       <div className="phone__body" style={{ paddingTop: 8 }}>
+        {/* Concurrent Active Banner */}
+        {activeCheckedInEvents.length > 0 && (
+          <section
+            aria-label="Active concurrent event check-ins"
+            style={{
+              background: 'var(--status-present-bg)',
+              border: '1.5px solid #b6dac5',
+              borderRadius: 'var(--radius-lg)',
+              padding: 14,
+              marginBottom: 14,
+            }}
+          >
+            <div className="row between" style={{ marginBottom: 10, gap: 8 }}>
+              <div className="row row-8" style={{ alignItems: 'center' }}>
+                <span className="evt-live-dot" aria-hidden="true" />
+                <span
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: 'var(--status-present-fg)',
+                    letterSpacing: '-0.01em',
+                  }}
+                >
+                  Checked into {activeCheckedInEvents.length}{' '}
+                  {activeCheckedInEvents.length === 1 ? 'event' : 'events'} simultaneously
+                </span>
+              </div>
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: 'var(--radius-full)',
+                  background: '#1f6f4a',
+                  color: '#fff',
+                  letterSpacing: '0.06em',
+                }}
+              >
+                LIVE
+              </span>
+            </div>
+
+            <div className="stack" style={{ gap: 8 }}>
+              {activeCheckedInEvents.map((ev) => {
+                const activeSession = ev.registration?.activeSession
+                const isCheckingOut = busyActionByEvent[ev.id] === 'checkout'
+                return (
+                  <div
+                    key={ev.id}
+                    className="row between"
+                    style={{
+                      gap: 8,
+                      padding: '8px 10px',
+                      background: '#fff',
+                      border: '1px solid #cfe6d8',
+                      borderRadius: 'var(--radius-md)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPassEventId(ev.id)}
+                      style={{
+                        textAlign: 'left',
+                        minWidth: 0,
+                        flex: 1,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                      }}
+                    >
+                      <span
+                        className="strong ink"
+                        style={{
+                          fontSize: 13,
+                          lineHeight: '18px',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {ev.title}
+                      </span>
+                      <span className="mono caption" style={{ color: 'var(--status-present-fg)', fontSize: 12 }}>
+                        <Icon
+                          name="clock"
+                          size={11}
+                          style={{ verticalAlign: '-1px', marginRight: 4 }}
+                        />
+                        {formatElapsed(activeSession?.checkInAt, nowMs)} elapsed
+                      </span>
+                    </button>
+                    <Button
+                      variant="secondary"
+                      loading={isCheckingOut}
+                      disabled={Boolean(busyActionByEvent[ev.id])}
+                      onClick={() => handleCheckOut(ev)}
+                      style={{
+                        height: 32,
+                        padding: '0 10px',
+                        fontSize: 12,
+                        borderColor: '#b6dac5',
+                        color: 'var(--status-present-fg)',
+                        flex: 'none',
+                      }}
+                    >
+                      <Icon name="logout" size={13} />
+                      Check Out
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Walk-In Event Code Card */}
         <section
           className="card"
-          style={{ padding: 16, marginBottom: 16 }}
+          style={{ padding: 16, marginBottom: 14 }}
           aria-label="Walk-in event code"
         >
           <div className="row between" style={{ marginBottom: 6 }}>
@@ -755,7 +1271,7 @@ export function Events() {
           </form>
         </section>
 
-        {/* Mode / Type Filter Pills */}
+        {/* Event Type Filter Pills */}
         <div
           role="tablist"
           aria-label="Event categories"
@@ -764,7 +1280,7 @@ export function Events() {
             gap: 8,
             overflowX: 'auto',
             paddingBottom: 6,
-            marginBottom: 12,
+            marginBottom: 6,
             scrollbarWidth: 'none',
           }}
         >
@@ -797,6 +1313,48 @@ export function Events() {
           })}
         </div>
 
+        {/* Duration Filter Pills */}
+        <div
+          role="tablist"
+          aria-label="Event durations"
+          style={{
+            display: 'flex',
+            gap: 6,
+            overflowX: 'auto',
+            paddingBottom: 6,
+            marginBottom: 10,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {DURATION_PILLS.map((pill) => {
+            const active = durationFilter === pill.id
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setDurationFilter(pill.id)}
+                style={{
+                  flex: 'none',
+                  height: 30,
+                  padding: '0 12px',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: 12,
+                  fontWeight: active ? 600 : 500,
+                  border: active ? '1px solid var(--ink-800)' : '1px solid var(--line)',
+                  background: active ? 'var(--ink-800)' : 'var(--paper)',
+                  color: active ? '#fff' : 'var(--text-secondary)',
+                  transition:
+                    'background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard)',
+                }}
+              >
+                {pill.label}
+              </button>
+            )
+          })}
+        </div>
+
         {/* Subtle status summary */}
         {!loading && events.length > 0 && (
           <div className="row between caption muted" style={{ marginBottom: 12, padding: '0 2px' }}>
@@ -804,7 +1362,7 @@ export function Events() {
               {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
             </span>
             <span className="mono">
-              {summaryCounts.registered} registered · {summaryCounts.checkedIn} checked in
+              {summaryCounts.registered} registered · {summaryCounts.liveActive} live now
             </span>
           </div>
         )}
@@ -840,16 +1398,22 @@ export function Events() {
         {!loading && !error && filteredEvents.length === 0 && (
           <Empty
             icon="calendar"
-            title={activeFilter === 'all' ? 'No events scheduled' : 'No matching events'}
+            title={!hasActiveFilters ? 'No events scheduled' : 'No matching events'}
             body={
-              activeFilter === 'all'
+              !hasActiveFilters
                 ? 'Upcoming hackathons, summits, workshops, and workplace occasions will appear here.'
-                : 'Try switching category filters or use a walk-in event code above.'
+                : 'Try switching category or duration filters, or use a walk-in event code above.'
             }
             action={
-              activeFilter !== 'all' ? (
-                <Button variant="secondary" onClick={() => setActiveFilter('all')}>
-                  Show all events
+              hasActiveFilters ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setActiveFilter('all')
+                    setDurationFilter('all')
+                  }}
+                >
+                  Reset filters
                 </Button>
               ) : null
             }
@@ -861,8 +1425,21 @@ export function Events() {
           <div className="stack stack-12">
             {filteredEvents.map((ev) => {
               const reg = ev.registration
-              const isCheckedIn = Boolean(reg?.isCheckedIn)
               const isRegistered = Boolean(reg?.isRegistered)
+              const activeSession = reg?.activeSession || null
+              const isLive = Boolean(activeSession)
+              const sessionsAttended = reg?.sessionsAttended || 0
+              const completedMinutes = reg?.totalMinutesSpent || 0
+              const liveMinutes = isLive ? getLiveElapsedMinutes(activeSession, nowMs) : 0
+              const displayTotalMinutes = completedMinutes + liveMinutes
+              const showMyProgress =
+                isRegistered &&
+                (ev.expectedSessions > 1 || sessionsAttended > 0 || isLive || completedMinutes > 0)
+              const progressPct =
+                ev.expectedSessions > 0
+                  ? Math.min(100, Math.round((sessionsAttended / ev.expectedSessions) * 100))
+                  : 0
+
               const pct =
                 ev.capacity > 0
                   ? Math.min(100, Math.round((ev.checkedInCount / ev.capacity) * 100))
@@ -875,15 +1452,23 @@ export function Events() {
                     ? 'var(--amber-500)'
                     : 'var(--teal-600)'
 
+              const busyAction = busyActionByEvent[ev.id] || null
+
               return (
                 <article
                   key={ev.id}
                   className="card"
-                  style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}
+                  style={{
+                    padding: 18,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                    borderColor: isLive ? '#9fd0b4' : undefined,
+                  }}
                 >
-                  {/* Card Top Row: Type badge + Code + Registration status */}
-                  <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+                  {/* Card Top Row: Type badge + Duration badge + Code + Live / Registration status */}
+                  <div className="row between" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span
                         className="badge"
                         style={{
@@ -893,6 +1478,18 @@ export function Events() {
                         }}
                       >
                         {ev.typeMeta.label}
+                      </span>
+                      <span
+                        className="badge"
+                        style={{
+                          background: ev.durationMeta.bg,
+                          color: ev.durationMeta.fg,
+                          border: `1px solid ${ev.durationMeta.border}`,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Icon name="clock" size={11} strokeWidth={2} />
+                        {ev.durationLabel}
                       </span>
                       {ev.code && (
                         <span
@@ -909,10 +1506,18 @@ export function Events() {
                       )}
                     </div>
 
-                    {isCheckedIn ? (
+                    {isLive ? (
+                      <span
+                        className="badge badge--present"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
+                      >
+                        <span className="evt-live-dot" aria-hidden="true" />
+                        Checked in · Live
+                      </span>
+                    ) : isRegistered && sessionsAttended > 0 ? (
                       <span className="badge badge--present">
                         <Icon name="check" size={12} strokeWidth={2.2} />
-                        Checked in
+                        {sessionsAttended} {sessionsAttended === 1 ? 'session' : 'sessions'}
                       </span>
                     ) : isRegistered ? (
                       <span className="badge badge--excused">
@@ -947,7 +1552,7 @@ export function Events() {
                     ) : null}
                   </div>
 
-                  {/* Venue & Schedule Metadata */}
+                  {/* Venue & Date Range / Time Window Metadata */}
                   <div className="stack" style={{ gap: 6 }}>
                     <div className="row row-8 caption" style={{ color: 'var(--text-primary)' }}>
                       <Icon name="briefcase" size={14} style={{ color: 'var(--text-secondary)', flex: 'none' }} />
@@ -958,6 +1563,79 @@ export function Events() {
                       <span>{ev.dateTimeLabel}</span>
                     </div>
                   </div>
+
+                  {/* Live Session Timer Strip when Checked In */}
+                  {isLive && (
+                    <div
+                      className="row between"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--status-present-bg)',
+                        border: '1px solid #c5e3d1',
+                        fontSize: 12,
+                      }}
+                    >
+                      <span style={{ color: 'var(--status-present-fg)', fontWeight: 600 }}>
+                        Active session timer
+                      </span>
+                      <span className="mono strong" style={{ color: 'var(--status-present-fg)', fontSize: 13 }}>
+                        {formatElapsed(activeSession.checkInAt, nowMs)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* My Progress on Multi-Session / Attended Events */}
+                  {showMyProgress && (
+                    <div
+                      style={{
+                        background: '#f2f7f8',
+                        border: '1px solid #d5e4e7',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '10px 12px',
+                      }}
+                    >
+                      <div className="row between caption" style={{ marginBottom: ev.expectedSessions > 1 ? 6 : 0, gap: 8 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--teal-600)' }}>
+                          My Progress
+                        </span>
+                        <span className="mono strong ink">
+                          {ev.expectedSessions > 1
+                            ? `${sessionsAttended} / ${ev.expectedSessions} sessions`
+                            : `${sessionsAttended} ${sessionsAttended === 1 ? 'session' : 'sessions'}`}
+                          {' · '}
+                          {formatHoursDecimal(displayTotalMinutes)} hrs spent
+                        </span>
+                      </div>
+                      {ev.expectedSessions > 1 && (
+                        <div
+                          role="progressbar"
+                          aria-valuenow={sessionsAttended}
+                          aria-valuemin={0}
+                          aria-valuemax={ev.expectedSessions}
+                          aria-label={`${sessionsAttended} of ${ev.expectedSessions} sessions attended`}
+                          style={{
+                            height: 6,
+                            width: '100%',
+                            background: '#fff',
+                            border: '1px solid #cde0e4',
+                            borderRadius: 'var(--radius-full)',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${progressPct}%`,
+                              background: 'var(--teal-600)',
+                              borderRadius: 'var(--radius-full)',
+                              transition: 'width 240ms var(--ease-standard)',
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Live Capacity Progress Bar */}
                   <div
@@ -1018,39 +1696,65 @@ export function Events() {
                     </Button>
                   )}
 
-                  {isRegistered && !isCheckedIn && (
-                    <div className="row row-8">
-                      <Button
-                        variant="primary"
-                        className="grow"
-                        onClick={() => setPassEventId(ev.id)}
-                      >
-                        <Icon name="qr" size={17} />
-                        Show My QR Pass
-                      </Button>
-                    </div>
-                  )}
+                  {isRegistered && (
+                    <div className="stack" style={{ gap: 8 }}>
+                      {isLive ? (
+                        <div className="row row-8">
+                          <Button
+                            variant="primary"
+                            className="grow"
+                            loading={busyAction === 'checkout'}
+                            disabled={Boolean(busyAction)}
+                            onClick={() => handleCheckOut(ev)}
+                            style={{ background: 'var(--status-present-fg)' }}
+                          >
+                            <Icon name="logout" size={16} />
+                            Check Out
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setPassEventId(ev.id)}
+                            aria-label={`View QR Pass for ${ev.title}`}
+                            style={{ padding: '0 14px' }}
+                          >
+                            <Icon name="qr" size={16} />
+                            Pass
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="row row-8">
+                          <Button
+                            variant="primary"
+                            className="grow"
+                            loading={busyAction === 'checkin'}
+                            disabled={Boolean(busyAction)}
+                            onClick={() => handleSelfCheckIn(ev)}
+                          >
+                            <Icon name="checkCircle" size={16} />
+                            Check In (New Session)
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setPassEventId(ev.id)}
+                            style={{ padding: '0 12px', flex: 'none' }}
+                          >
+                            <Icon name="qr" size={16} />
+                            Show My QR Pass
+                          </Button>
+                        </div>
+                      )}
 
-                  {isCheckedIn && (
-                    <div className="row row-8">
-                      <Button
-                        variant="primary"
-                        className="grow"
-                        loading={downloadingId === ev.id}
-                        onClick={() => handleDownloadCertificate(ev)}
-                      >
-                        <Icon name="download" size={16} />
-                        Event Certificate PDF
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => setPassEventId(ev.id)}
-                        aria-label={`View QR Pass for ${ev.title}`}
-                        style={{ padding: '0 14px' }}
-                      >
-                        <Icon name="qr" size={16} />
-                        Pass
-                      </Button>
+                      {sessionsAttended > 0 && (
+                        <Button
+                          variant="secondary"
+                          block
+                          loading={downloadingId === ev.id}
+                          onClick={() => handleDownloadCertificate(ev)}
+                        >
+                          <Icon name="download" size={16} />
+                          Certificate PDF
+                        </Button>
+                      )}
                     </div>
                   )}
                 </article>
@@ -1070,17 +1774,30 @@ export function Events() {
         >
           <form onSubmit={handleConfirmRegister} className="stack stack-16">
             <div className="context-block">
-              <div className="row between" style={{ gap: 8 }}>
-                <span
-                  className="badge"
-                  style={{
-                    background: rsvpEvent.typeMeta.bg,
-                    color: rsvpEvent.typeMeta.fg,
-                    fontWeight: 600,
-                  }}
-                >
-                  {rsvpEvent.typeMeta.label}
-                </span>
+              <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <div className="row" style={{ gap: 6 }}>
+                  <span
+                    className="badge"
+                    style={{
+                      background: rsvpEvent.typeMeta.bg,
+                      color: rsvpEvent.typeMeta.fg,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {rsvpEvent.typeMeta.label}
+                  </span>
+                  <span
+                    className="badge"
+                    style={{
+                      background: rsvpEvent.durationMeta.bg,
+                      color: rsvpEvent.durationMeta.fg,
+                      border: `1px solid ${rsvpEvent.durationMeta.border}`,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {rsvpEvent.durationLabel}
+                  </span>
+                </div>
                 {rsvpEvent.code && <span className="mono caption muted">{rsvpEvent.code}</span>}
               </div>
               <div className="strong ink" style={{ fontSize: 16 }}>
@@ -1167,125 +1884,284 @@ export function Events() {
         </Sheet>
       )}
 
-      {/* QR Pass & Quick Self Check-In Sheet */}
-      {activePassEvent && activePassEvent.registration && (
-        <Sheet
-          title="My Event QR Pass"
-          onClose={() => setPassEventId(null)}
-        >
-          <div className="stack stack-16">
-            <div className="context-block">
-              <div className="row between" style={{ gap: 8 }}>
-                <span
-                  className="badge"
+      {/* QR Pass, Session History & Independent Check-In / Check-Out Sheet */}
+      {activePassEvent && activePassEvent.registration && (() => {
+        const reg = activePassEvent.registration
+        const activeSession = reg.activeSession || null
+        const isLive = Boolean(activeSession)
+        const liveMinutes = isLive ? getLiveElapsedMinutes(activeSession, nowMs) : 0
+        const totalDisplayMinutes = (reg.totalMinutesSpent || 0) + liveMinutes
+        const busyAction = busyActionByEvent[activePassEvent.id] || null
+        const sessionHistory = [...(reg.sessions || [])].reverse()
+
+        return (
+          <Sheet
+            title="My Event QR Pass"
+            onClose={() => setPassEventId(null)}
+          >
+            <div className="stack stack-16">
+              <div className="context-block">
+                <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <span
+                      className="badge"
+                      style={{
+                        background: activePassEvent.typeMeta.bg,
+                        color: activePassEvent.typeMeta.fg,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {activePassEvent.typeMeta.label}
+                    </span>
+                    <span
+                      className="badge"
+                      style={{
+                        background: activePassEvent.durationMeta.bg,
+                        color: activePassEvent.durationMeta.fg,
+                        border: `1px solid ${activePassEvent.durationMeta.border}`,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {activePassEvent.durationLabel}
+                    </span>
+                  </div>
+                  {isLive ? (
+                    <span
+                      className="badge badge--present"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <span className="evt-live-dot" aria-hidden="true" />
+                      Checked in · Live
+                    </span>
+                  ) : reg.sessionsAttended > 0 ? (
+                    <span className="badge badge--present">
+                      <Icon name="check" size={12} strokeWidth={2.2} />
+                      {reg.sessionsAttended} {reg.sessionsAttended === 1 ? 'session' : 'sessions'}
+                    </span>
+                  ) : (
+                    <span className="badge badge--excused">Registered</span>
+                  )}
+                </div>
+                <div className="subheading">{activePassEvent.title}</div>
+                <div className="caption muted">
+                  {activePassEvent.venueLabel} · {activePassEvent.dateTimeLabel}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '20px 16px',
+                  background: '#fff',
+                  border: '1px solid var(--line)',
+                  borderRadius: 'var(--radius-lg)',
+                }}
+              >
+                <QRCodeSVG
+                  value={reg.passPayload}
+                  size={188}
+                  level="M"
+                  bgColor="#ffffff"
+                  fgColor="#0b1f26"
+                />
+                <div className="center">
+                  <div className="eyebrow" style={{ marginBottom: 4 }}>
+                    Attendee Pass Code
+                  </div>
+                  <div
+                    className="mono ink strong"
+                    style={{ fontSize: 16, letterSpacing: '0.08em' }}
+                  >
+                    {reg.passCode}
+                  </div>
+                </div>
+              </div>
+
+              {/* Cumulative Time Spent & Sessions Summary */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 10,
+                }}
+              >
+                <div
                   style={{
-                    background: activePassEvent.typeMeta.bg,
-                    color: activePassEvent.typeMeta.fg,
-                    fontWeight: 600,
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--paper)',
+                    border: '1px solid var(--line)',
                   }}
                 >
-                  {activePassEvent.typeMeta.label}
-                </span>
-                {activePassEvent.registration.isCheckedIn ? (
-                  <span className="badge badge--present">
-                    <Icon name="check" size={12} strokeWidth={2.2} />
-                    Checked in
-                  </span>
-                ) : (
-                  <span className="badge badge--excused">Registered</span>
-                )}
-              </div>
-              <div className="subheading">{activePassEvent.title}</div>
-              <div className="caption muted">
-                {activePassEvent.venueLabel} · {activePassEvent.dateTimeLabel}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 12,
-                padding: '20px 16px',
-                background: '#fff',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-lg)',
-              }}
-            >
-              <QRCodeSVG
-                value={activePassEvent.registration.passPayload}
-                size={200}
-                level="M"
-                bgColor="#ffffff"
-                fgColor="#0b1f26"
-              />
-              <div className="center">
-                <div className="eyebrow" style={{ marginBottom: 4 }}>
-                  Attendee Pass Code
+                  <div className="caption muted" style={{ marginBottom: 2 }}>
+                    Cumulative Time
+                  </div>
+                  <div className="mono strong ink" style={{ fontSize: 15 }}>
+                    {formatHoursDecimal(totalDisplayMinutes)} hrs
+                  </div>
+                  <div className="caption muted mono" style={{ fontSize: 11 }}>
+                    {totalDisplayMinutes > 0
+                      ? formatDurationMinutes(totalDisplayMinutes)
+                      : '0 min logged'}
+                  </div>
                 </div>
                 <div
-                  className="mono ink strong"
-                  style={{ fontSize: 16, letterSpacing: '0.08em' }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--paper)',
+                    border: '1px solid var(--line)',
+                  }}
                 >
-                  {activePassEvent.registration.passCode}
+                  <div className="caption muted" style={{ marginBottom: 2 }}>
+                    Sessions Attended
+                  </div>
+                  <div className="mono strong ink" style={{ fontSize: 15 }}>
+                    {activePassEvent.expectedSessions > 1
+                      ? `${reg.sessionsAttended} / ${activePassEvent.expectedSessions}`
+                      : reg.sessionsAttended}
+                  </div>
+                  <div className="caption muted mono" style={{ fontSize: 11 }}>
+                    {isLive
+                      ? `Live: ${formatElapsed(activeSession.checkInAt, nowMs)}`
+                      : 'Not checked in'}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <dl className="detail-list">
-              <div>
-                <dt>Attendee</dt>
-                <dd>{profile?.name || 'Attendee'}</dd>
-              </div>
-              <div>
-                <dt>Badge Type</dt>
-                <dd>{activePassEvent.registration.badgeType}</dd>
-              </div>
-              {activePassEvent.registration.teamName ? (
+              <dl className="detail-list">
                 <div>
-                  <dt>Team / Org</dt>
-                  <dd>{activePassEvent.registration.teamName}</dd>
+                  <dt>Attendee</dt>
+                  <dd>{profile?.name || 'Attendee'}</dd>
                 </div>
-              ) : null}
-              <div>
-                <dt>Event</dt>
-                <dd>{activePassEvent.title}</dd>
-              </div>
-            </dl>
+                <div>
+                  <dt>Badge Type</dt>
+                  <dd>{reg.badgeType}</dd>
+                </div>
+                {reg.teamName ? (
+                  <div>
+                    <dt>Team / Org</dt>
+                    <dd>{reg.teamName}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Event</dt>
+                  <dd>{activePassEvent.title}</dd>
+                </div>
+              </dl>
 
-            {activePassEvent.registration.isCheckedIn ? (
-              <div className="stack stack-12">
-                <div className="inline-note inline-note--info">
-                  <Icon name="checkCircle" size={16} />
-                  <span>
-                    You are checked in to this event. Your participation certificate is ready.
+              {/* Session History List */}
+              <div>
+                <div className="row between" style={{ marginBottom: 8 }}>
+                  <span className="eyebrow">Session History</span>
+                  <span className="caption muted mono">
+                    {sessionHistory.length} {sessionHistory.length === 1 ? 'entry' : 'entries'}
                   </span>
                 </div>
-                <Button
-                  variant="primary"
-                  block
-                  loading={downloadingId === activePassEvent.id}
-                  onClick={() => handleDownloadCertificate(activePassEvent)}
-                >
-                  <Icon name="download" size={18} />
-                  Event Certificate PDF
-                </Button>
+                {sessionHistory.length === 0 ? (
+                  <div
+                    className="caption muted"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--paper)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    No check-in sessions recorded yet. Tap Check In below to start your first session.
+                  </div>
+                ) : (
+                  <div className="stack" style={{ gap: 6 }}>
+                    {sessionHistory.map((sess) => {
+                      const open = !sess.checkOutAt
+                      const inTime = formatTimePart(sess.checkInAt) || '--:--'
+                      const outTime = open ? 'Live now' : formatTimePart(sess.checkOutAt) || '--:--'
+                      const durText = open
+                        ? formatElapsed(sess.checkInAt, nowMs)
+                        : formatDurationMinutes(sess.durationMinutes || 0)
+                      return (
+                        <div
+                          key={sess.id}
+                          className="row between"
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: 'var(--radius-md)',
+                            background: open ? 'var(--status-present-bg)' : 'var(--paper)',
+                            border: open ? '1px solid #b6dac5' : '1px solid var(--line)',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div className="caption strong ink">
+                              {formatDateLabel(sess.date || sess.checkInAt) || 'Session'}
+                            </div>
+                            <div className="caption muted mono" style={{ fontSize: 12 }}>
+                              {inTime} → {outTime}
+                            </div>
+                          </div>
+                          <span
+                            className="mono strong"
+                            style={{
+                              fontSize: 12,
+                              color: open ? 'var(--status-present-fg)' : 'var(--ink-900)',
+                              flex: 'none',
+                            }}
+                          >
+                            {durText}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
-            ) : (
-              <Button
-                variant="primary"
-                block
-                loading={checkinBusyId === activePassEvent.id}
-                onClick={() => handleSelfCheckIn(activePassEvent)}
-              >
-                <Icon name="checkCircle" size={18} />
-                Quick Self Check-In
-              </Button>
-            )}
-          </div>
-        </Sheet>
-      )}
+
+              {/* Independent Check-In / Check-Out & Certificate Actions */}
+              <div className="stack stack-12">
+                {isLive ? (
+                  <Button
+                    variant="primary"
+                    block
+                    loading={busyAction === 'checkout'}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => handleCheckOut(activePassEvent)}
+                    style={{ background: 'var(--status-present-fg)' }}
+                  >
+                    <Icon name="logout" size={18} />
+                    Check Out ({formatElapsed(activeSession.checkInAt, nowMs)})
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    block
+                    loading={busyAction === 'checkin'}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => handleSelfCheckIn(activePassEvent)}
+                  >
+                    <Icon name="checkCircle" size={18} />
+                    Check In (New Session)
+                  </Button>
+                )}
+
+                {reg.sessionsAttended > 0 && (
+                  <Button
+                    variant="secondary"
+                    block
+                    loading={downloadingId === activePassEvent.id}
+                    onClick={() => handleDownloadCertificate(activePassEvent)}
+                  >
+                    <Icon name="download" size={18} />
+                    Certificate PDF
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Sheet>
+        )
+      })()}
     </PhoneShell>
   )
 }

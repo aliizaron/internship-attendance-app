@@ -20,9 +20,64 @@ const TYPE_META = EVENT_TYPES.reduce((acc, item) => {
   return acc
 }, {})
 
+const DURATION_SPANS = [
+  { key: 'all', label: 'All durations' },
+  {
+    key: 'short',
+    label: 'Short',
+    formLabel: 'Short (hours)',
+    defaultSessions: '1',
+    defaultDays: 0,
+    bg: '#eef1f3',
+    fg: '#2a3542',
+  },
+  {
+    key: 'single_day',
+    label: 'Single day',
+    formLabel: 'Single day',
+    defaultSessions: '1',
+    defaultDays: 0,
+    bg: '#e3eef0',
+    fg: '#0e4d5c',
+  },
+  {
+    key: 'multi_day',
+    label: 'Multi-day',
+    formLabel: 'Multi-day',
+    defaultSessions: '3',
+    defaultDays: 2,
+    bg: '#e8f0f7',
+    fg: '#2b5d8a',
+  },
+  {
+    key: 'multi_week',
+    label: 'Multi-week',
+    formLabel: 'Multi-week',
+    defaultSessions: '18',
+    defaultDays: 20,
+    bg: '#e7f2ec',
+    fg: '#1f6f4a',
+  },
+  {
+    key: 'multi_month',
+    label: 'Multi-month',
+    formLabel: 'Multi-month',
+    defaultSessions: '32',
+    defaultDays: 60,
+    bg: '#f7ebd9',
+    fg: '#8a5a14',
+  },
+]
+
+const DURATION_META = DURATION_SPANS.reduce((acc, item) => {
+  if (item.key !== 'all') acc[item.key] = item
+  return acc
+}, {})
+
 const ATTENDEE_STATUS_TABS = [
   { key: 'all', label: 'All' },
   { key: 'checked_in', label: 'Checked In' },
+  { key: 'checked_out', label: 'Checked Out' },
   { key: 'registered', label: 'Registered' },
 ]
 
@@ -34,6 +89,80 @@ function todayIso() {
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
   return `${yyyy}-${mm}-${dd}`
+}
+
+function parseIsoDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''))
+  if (!m) return null
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+}
+
+function formatIsoDate(d) {
+  const yyyy = d.getFullYear()
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+function addDaysIso(iso, days) {
+  const d = parseIsoDate(iso) || new Date()
+  d.setDate(d.getDate() + days)
+  return formatIsoDate(d)
+}
+
+function diffDaysIso(startIso, endIso) {
+  const s = parseIsoDate(startIso)
+  const e = parseIsoDate(endIso)
+  if (!s || !e) return 0
+  return Math.round((e.getTime() - s.getTime()) / 86400000)
+}
+
+function normalizeDurationSpan(raw, startDate, endDate, startTime, endTime) {
+  const s = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (DURATION_META[s]) return s
+  if (s === 'short_hours' || s === 'hours' || s === 'hourly') return 'short'
+  if (s === 'single' || s === 'day' || s === 'one_day' || s === '1_day') return 'single_day'
+  if (s === 'multiday' || s === 'days') return 'multi_day'
+  if (s === 'multiweek' || s === 'weeks') return 'multi_week'
+  if (s === 'multimonth' || s === 'months') return 'multi_month'
+
+  const days = diffDaysIso(startDate, endDate)
+  if (days >= 28) return 'multi_month'
+  if (days >= 7) return 'multi_week'
+  if (days >= 1) return 'multi_day'
+  if (startTime && endTime) {
+    const [sh, sm] = String(startTime).split(':').map(Number)
+    const [eh, em] = String(endTime).split(':').map(Number)
+    if (Number.isFinite(sh) && Number.isFinite(eh)) {
+      const mins = eh * 60 + (em || 0) - (sh * 60 + (sm || 0))
+      if (mins > 0 && mins <= 240) return 'short'
+    }
+  }
+  return 'single_day'
+}
+
+function formatDateRange(startDate, endDate) {
+  if (!startDate && !endDate) return '—'
+  if (!endDate || startDate === endDate) return startDate || endDate
+  return `${startDate} → ${endDate}`
+}
+
+function formatMinutesSpent(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0))
+  const hours = Math.floor(total / 60)
+  const mins = total % 60
+  return `${hours}h ${mins}m`
+}
+
+function isEventRunningNow(ev) {
+  if (!ev) return false
+  if (['cancelled', 'archived', 'completed', 'ended'].includes(ev.status)) return false
+  if (ev.isRunningNow === true || ev.isLive === true || ev.isActiveNow === true) return true
+  const today = todayIso()
+  const start = ev.startDate || ev.date || today
+  const end = ev.endDate || start
+  if (start <= today && today <= end) return true
+  return (ev.activeNowCount || 0) > 0
 }
 
 function initialsFor(name) {
@@ -79,6 +208,14 @@ function normalizeEvent(ev) {
   const checkedIn = Number(
     ev.checkedInCount ?? ev.checked_in_count ?? ev.checkedIn ?? ev.stats?.checkedIn ?? ev.stats?.checked_in ?? 0,
   )
+  const activeNowCount = Number(
+    ev.activeNowCount ??
+      ev.active_now_count ??
+      ev.liveNowCount ??
+      ev.currentlyCheckedIn ??
+      ev.stats?.activeNow ??
+      checkedIn,
+  ) || 0
   const allowWalkIns =
     ev.allowWalkIns !== undefined
       ? Boolean(ev.allowWalkIns)
@@ -86,18 +223,48 @@ function normalizeEvent(ev) {
         ? Boolean(ev.allow_walk_ins)
         : true
 
+  const startDate = ev.startDate || ev.start_date || ev.date || ev.eventDate || ev.event_date || todayIso()
+  const endDate = ev.endDate || ev.end_date || startDate
+  const startTime = ev.startTime || ev.start_time || '09:00'
+  const endTime = ev.endTime || ev.end_time || '17:00'
+  const durationSpan = normalizeDurationSpan(
+    ev.durationSpan || ev.duration_span || ev.span,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+  )
+  const durationLabel =
+    ev.durationLabel || ev.duration_label || DURATION_META[durationSpan]?.label || 'Single day'
+  const expectedSessions = Math.max(
+    1,
+    Number(ev.expectedSessions ?? ev.expected_sessions ?? ev.sessionsCount ?? 1) || 1,
+  )
+  const rawTargetHours = ev.targetHours ?? ev.target_hours ?? null
+  const targetHours =
+    rawTargetHours !== null && rawTargetHours !== undefined && rawTargetHours !== '' && Number.isFinite(Number(rawTargetHours))
+      ? Number(rawTargetHours)
+      : null
+
   return {
     ...ev,
     id: String(ev.id ?? ev.eventId ?? ev._id ?? ''),
     title: ev.title || ev.name || 'Untitled Event',
     type,
     venue: ev.venue || ev.location || ev.campus || 'Main Venue',
-    date: ev.date || ev.eventDate || ev.event_date || todayIso(),
-    startTime: ev.startTime || ev.start_time || '09:00',
-    endTime: ev.endTime || ev.end_time || '17:00',
+    date: startDate,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+    durationSpan,
+    durationLabel,
+    expectedSessions,
+    targetHours,
     capacity,
-    registered: Math.max(registered, checkedIn),
-    checkedIn,
+    registered: Math.max(registered, checkedIn, activeNowCount),
+    checkedIn: Math.max(checkedIn, activeNowCount),
+    activeNowCount,
     allowWalkIns,
     tracks: normalizeTracks(ev.tracks || ev.badges),
     joinCode: ev.joinCode || ev.join_code || ev.code || '',
@@ -109,15 +276,30 @@ function normalizeEvent(ev) {
 function normalizeAttendee(att) {
   const rawStatus = String(att.status || att.rsvpStatus || att.rsvp_status || '').toLowerCase()
   const checkedInAt = att.checkedInAt || att.checked_in_at || att.checkInTime || att.check_in_time || null
-  const isCheckedIn = Boolean(
-    att.checkedIn ||
-      att.checked_in ||
-      checkedInAt ||
-      rawStatus === 'checked_in' ||
-      rawStatus === 'checked-in' ||
-      rawStatus === 'present',
-  )
+  const checkedOutAt = att.checkedOutAt || att.checked_out_at || att.checkOutTime || att.check_out_time || null
+  const isCheckedIn =
+    att.currentlyCheckedIn !== undefined
+      ? Boolean(att.currentlyCheckedIn)
+      : att.isActive !== undefined
+        ? Boolean(att.isActive)
+        : rawStatus === 'checked_in' || rawStatus === 'checked-in' || rawStatus === 'present' || rawStatus === 'active'
+          ? true
+          : rawStatus === 'checked_out' || rawStatus === 'checked-out' || rawStatus === 'completed' || rawStatus === 'registered'
+            ? false
+            : att.checkedIn !== undefined
+              ? Boolean(att.checkedIn)
+              : Boolean(att.checked_in || (checkedInAt && !checkedOutAt))
+
   const badge = att.track || att.badge || att.role || att.ticketType || 'Guest'
+  const sessionsLen = Array.isArray(att.sessions) ? att.sessions.length : 0
+  const rawSessions = att.sessionsAttended ?? att.sessions_attended ?? att.sessionCount ?? att.checkInCount
+  const sessionsAttended =
+    rawSessions !== undefined && rawSessions !== null
+      ? Number(rawSessions) || 0
+      : Math.max(sessionsLen, isCheckedIn || checkedOutAt ? 1 : 0)
+  const totalMinutesSpent =
+    Number(att.totalMinutesSpent ?? att.total_minutes_spent ?? att.minutesSpent ?? att.durationMinutes ?? 0) || 0
+
   return {
     ...att,
     id: String(att.id ?? att.attendeeId ?? att.userId ?? ''),
@@ -127,7 +309,15 @@ function normalizeAttendee(att) {
     passCode: att.passCode || att.pass_code || att.code || '',
     checkedIn: isCheckedIn,
     checkedInAt,
-    rsvpStatus: isCheckedIn ? 'checked_in' : 'registered',
+    checkedOutAt,
+    rawStatus,
+    rsvpStatus: isCheckedIn
+      ? 'checked_in'
+      : rawStatus === 'checked_out' || checkedOutAt || sessionsAttended > 0
+        ? 'checked_out'
+        : 'registered',
+    sessionsAttended,
+    totalMinutesSpent,
     isWalkIn: Boolean(att.isWalkIn || att.is_walk_in || att.walkIn),
   }
 }
@@ -235,17 +425,42 @@ function TrackBadge({ label }) {
   )
 }
 
-const INITIAL_FORM = {
-  title: '',
-  type: 'hackathon',
-  venue: '',
-  date: todayIso(),
-  startTime: '09:00',
-  endTime: '17:00',
-  capacity: '120',
-  allowWalkIns: true,
-  tracksText: 'Hacker, Mentor, Speaker, VIP, Staff, Guest',
-  description: '',
+function DurationPill({ span, label }) {
+  const meta = DURATION_META[span] || DURATION_META.single_day
+  return (
+    <span
+      className="badge"
+      style={{
+        background: meta.bg,
+        color: meta.fg,
+        border: '1px solid transparent',
+        fontWeight: 600,
+      }}
+    >
+      <Icon name="clock" size={11} strokeWidth={2} />
+      {label || meta.label}
+    </span>
+  )
+}
+
+function createInitialForm() {
+  const today = todayIso()
+  return {
+    title: '',
+    type: 'hackathon',
+    durationSpan: 'single_day',
+    venue: '',
+    startDate: today,
+    endDate: today,
+    startTime: '09:00',
+    endTime: '17:00',
+    expectedSessions: '1',
+    targetHours: '',
+    capacity: '120',
+    allowWalkIns: true,
+    tracksText: 'Hacker, Mentor, Speaker, VIP, Staff, Guest',
+    description: '',
+  }
 }
 
 export function EventsManager() {
@@ -260,6 +475,7 @@ export function EventsManager() {
   const [eventsError, setEventsError] = useState('')
 
   const [modeFilter, setModeFilter] = useState('all')
+  const [durationFilter, setDurationFilter] = useState('all')
   const [eventSearch, setEventSearch] = useState('')
   const [selectedEventId, setSelectedEventId] = useState('')
 
@@ -285,7 +501,7 @@ export function EventsManager() {
 
   // Create event sheet state
   const [createOpen, setCreateOpen] = useState(false)
-  const [createForm, setCreateForm] = useState(INITIAL_FORM)
+  const [createForm, setCreateForm] = useState(createInitialForm)
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState('')
 
@@ -361,7 +577,7 @@ export function EventsManager() {
     }
   }, [selectedEventId, loadAttendees])
 
-  // Mode counts & filtered events
+  // Mode counts, duration counts & filtered events
   const modeCounts = useMemo(() => {
     const counts = { all: events.length, hackathon: 0, conference: 0, workplace: 0, occasion: 0, workshop: 0 }
     for (const ev of events) {
@@ -370,19 +586,31 @@ export function EventsManager() {
     return counts
   }, [events])
 
+  const durationCounts = useMemo(() => {
+    const counts = { all: 0, short: 0, single_day: 0, multi_day: 0, multi_week: 0, multi_month: 0 }
+    for (const ev of events) {
+      if (modeFilter !== 'all' && ev.type !== modeFilter) continue
+      counts.all += 1
+      if (counts[ev.durationSpan] !== undefined) counts[ev.durationSpan] += 1
+    }
+    return counts
+  }, [events, modeFilter])
+
   const filteredEvents = useMemo(() => {
     const q = eventSearch.trim().toLowerCase()
     return events.filter((ev) => {
       if (modeFilter !== 'all' && ev.type !== modeFilter) return false
+      if (durationFilter !== 'all' && ev.durationSpan !== durationFilter) return false
       if (!q) return true
       return (
         ev.title.toLowerCase().includes(q) ||
         ev.venue.toLowerCase().includes(q) ||
         ev.joinCode.toLowerCase().includes(q) ||
-        ev.type.toLowerCase().includes(q)
+        ev.type.toLowerCase().includes(q) ||
+        ev.durationLabel.toLowerCase().includes(q)
       )
     })
-  }, [events, modeFilter, eventSearch])
+  }, [events, modeFilter, durationFilter, eventSearch])
 
   // Keep selectedEvent synced if filteredEvents changes
   useEffect(() => {
@@ -396,30 +624,38 @@ export function EventsManager() {
     [events, selectedEventId],
   )
 
-  // Summary KPIs across filtered events (or all events when modeFilter === 'all')
+  // Summary KPIs across filtered events + global simultaneous active count
   const kpis = useMemo(() => {
-    const scope = modeFilter === 'all' ? events : filteredEvents
+    const scope = modeFilter === 'all' && durationFilter === 'all' ? events : filteredEvents
     const activeCount = scope.filter((e) => e.status !== 'cancelled' && e.status !== 'archived').length
+    const runningNow = events.filter(isEventRunningNow)
+    const simultaneousEventsCount = runningNow.length
+    const simultaneousCheckedInCount = runningNow.reduce(
+      (sum, ev) => sum + (ev.activeNowCount ?? ev.checkedIn ?? 0),
+      0,
+    )
     let totalRegistered = 0
     let totalCheckedIn = 0
     for (const ev of scope) {
       totalRegistered += ev.registered
-      totalCheckedIn += ev.checkedIn
+      totalCheckedIn += ev.activeNowCount ?? ev.checkedIn
     }
     const avgTurnout = totalRegistered > 0 ? Math.round((totalCheckedIn / totalRegistered) * 100) : 0
     return {
       activeCount,
+      simultaneousEventsCount,
+      simultaneousCheckedInCount,
       totalRegistered,
       totalCheckedIn,
       avgTurnout,
     }
-  }, [events, filteredEvents, modeFilter])
+  }, [events, filteredEvents, modeFilter, durationFilter])
 
   // Live capacity calculations for selected event
   const liveStats = useMemo(() => {
     if (!selectedEvent) return { checkedIn: 0, registered: 0, capacity: 100, pct: 0 }
     const checkedInFromRoster = attendees.filter((a) => a.checkedIn).length
-    const checkedIn = attendees.length > 0 ? checkedInFromRoster : selectedEvent.checkedIn
+    const checkedIn = attendees.length > 0 ? checkedInFromRoster : selectedEvent.activeNowCount
     const registered = Math.max(attendees.length, selectedEvent.registered, checkedIn)
     const capacity = Math.max(selectedEvent.capacity, 1)
     const pct = Math.min(100, Math.round((checkedIn / capacity) * 100))
@@ -440,10 +676,13 @@ export function EventsManager() {
 
   const attendeeCounts = useMemo(() => {
     const checkedIn = attendees.filter((a) => a.checkedIn).length
+    const checkedOut = attendees.filter((a) => !a.checkedIn && a.rsvpStatus === 'checked_out').length
+    const registered = attendees.length - checkedIn - checkedOut
     return {
       all: attendees.length,
       checked_in: checkedIn,
-      registered: attendees.length - checkedIn,
+      checked_out: checkedOut,
+      registered,
     }
   }, [attendees])
 
@@ -451,7 +690,8 @@ export function EventsManager() {
     const q = attendeeSearch.trim().toLowerCase()
     return attendees.filter((att) => {
       if (attendeeStatusFilter === 'checked_in' && !att.checkedIn) return false
-      if (attendeeStatusFilter === 'registered' && att.checkedIn) return false
+      if (attendeeStatusFilter === 'checked_out' && (att.checkedIn || att.rsvpStatus !== 'checked_out')) return false
+      if (attendeeStatusFilter === 'registered' && (att.checkedIn || att.rsvpStatus === 'checked_out')) return false
       if (trackFilter !== 'All' && att.track.toLowerCase() !== trackFilter.toLowerCase()) return false
       if (!q) return true
       return (
@@ -463,19 +703,29 @@ export function EventsManager() {
     })
   }, [attendees, attendeeStatusFilter, trackFilter, attendeeSearch])
 
-  const syncSelectedEventCounts = useCallback((eventId, nextAttendees) => {
-    const checkedIn = nextAttendees.filter((a) => a.checkedIn).length
+  const syncSelectedEventCounts = useCallback((eventId, nextAttendees, serverEvent) => {
+    if (serverEvent) {
+      const normalizedServer = normalizeEvent(serverEvent)
+      setEvents((prev) => prev.map((ev) => (ev.id === eventId ? normalizedServer : ev)))
+      return
+    }
+    const activeNow = nextAttendees.filter((a) => a.checkedIn).length
     const registered = nextAttendees.length
     setEvents((prev) =>
       prev.map((ev) =>
         ev.id === eventId
-          ? { ...ev, checkedIn, registered: Math.max(ev.registered, registered, checkedIn) }
+          ? {
+              ...ev,
+              activeNowCount: activeNow,
+              checkedIn: activeNow,
+              registered: Math.max(ev.registered, registered, activeNow),
+            }
           : ev,
       ),
     )
   }, [])
 
-  const handleToggleCheckIn = async (attendee) => {
+  const handleDeskCheckIn = async (attendee) => {
     if (!selectedEvent || isAuditor) return
     setBusyAttendeeId(attendee.id)
     setNotice(null)
@@ -489,24 +739,60 @@ export function EventsManager() {
         const next = prev.map((a) => {
           if (a.id !== attendee.id) return a
           if (updated) return updated
-          const nextChecked = !a.checkedIn
           return {
             ...a,
-            checkedIn: nextChecked,
-            rsvpStatus: nextChecked ? 'checked_in' : 'registered',
-            checkedInAt: nextChecked ? new Date().toISOString() : null,
+            checkedIn: true,
+            rsvpStatus: 'checked_in',
+            rawStatus: 'checked_in',
+            checkedInAt: new Date().toISOString(),
+            checkedOutAt: null,
+            sessionsAttended: (a.sessionsAttended || 0) + 1,
           }
         })
-        syncSelectedEventCounts(selectedEvent.id, next)
+        syncSelectedEventCounts(selectedEvent.id, next, res?.event)
         return next
       })
-      const nowChecked = updated ? updated.checkedIn : !attendee.checkedIn
-      notify(
-        nowChecked ? `${attendee.name} checked in.` : `${attendee.name} marked as registered.`,
-        'info',
-      )
+      notify(`${attendee.name} checked in.`, 'info')
     } catch (err) {
       notify(err.message || 'Check-in action failed.', 'error')
+    } finally {
+      setBusyAttendeeId(null)
+    }
+  }
+
+  const handleDeskCheckOut = async (attendee) => {
+    if (!selectedEvent || isAuditor) return
+    setBusyAttendeeId(attendee.id)
+    setNotice(null)
+    try {
+      const res = await authFetchJson(`/api/events/${encodeURIComponent(selectedEvent.id)}/checkout`, {
+        method: 'POST',
+        body: { attendeeId: attendee.id },
+      })
+      const updated = res?.attendee ? normalizeAttendee(res.attendee) : null
+      setAttendees((prev) => {
+        const next = prev.map((a) => {
+          if (a.id !== attendee.id) return a
+          if (updated) return updated
+          const startMs = a.checkedInAt ? new Date(a.checkedInAt).getTime() : NaN
+          const elapsedMins = Number.isFinite(startMs)
+            ? Math.max(1, Math.round((Date.now() - startMs) / 60000))
+            : 0
+          return {
+            ...a,
+            checkedIn: false,
+            rsvpStatus: 'checked_out',
+            rawStatus: 'checked_out',
+            checkedOutAt: new Date().toISOString(),
+            totalMinutesSpent: (a.totalMinutesSpent || 0) + elapsedMins,
+          }
+        })
+        syncSelectedEventCounts(selectedEvent.id, next, res?.event)
+        return next
+      })
+      notify(`${attendee.name} checked out.`, 'info')
+    } catch (err) {
+      notify(err.message || 'Check-out action failed.', 'error')
     } finally {
       setBusyAttendeeId(null)
     }
@@ -627,6 +913,41 @@ export function EventsManager() {
     navigate(`/kiosk?${qs.toString()}`)
   }
 
+  const handleDurationSpanChange = (nextSpan) => {
+    const meta = DURATION_META[nextSpan] || DURATION_META.single_day
+    setCreateForm((prev) => {
+      const start = prev.startDate || todayIso()
+      const isSingle = nextSpan === 'short' || nextSpan === 'single_day'
+      const nextEnd = isSingle ? start : addDaysIso(start, meta.defaultDays || 2)
+      const presetValues = new Set(['1', '3', '18', '32', ''])
+      const nextSessions = presetValues.has(String(prev.expectedSessions || ''))
+        ? meta.defaultSessions
+        : prev.expectedSessions
+      return {
+        ...prev,
+        durationSpan: nextSpan,
+        endDate: nextEnd,
+        expectedSessions: nextSessions,
+      }
+    })
+  }
+
+  const handleStartDateChange = (nextStart) => {
+    setCreateForm((prev) => {
+      const isSingle = prev.durationSpan === 'short' || prev.durationSpan === 'single_day'
+      const nextEnd = isSingle
+        ? nextStart
+        : prev.endDate && prev.endDate >= nextStart
+          ? prev.endDate
+          : nextStart
+      return {
+        ...prev,
+        startDate: nextStart,
+        endDate: nextEnd,
+      }
+    })
+  }
+
   const handleCreateEvent = async (e) => {
     e.preventDefault()
     if (isAuditor) return
@@ -634,6 +955,13 @@ export function EventsManager() {
     const title = createForm.title.trim()
     const venue = createForm.venue.trim()
     const capacity = Number(createForm.capacity)
+    const startDate = createForm.startDate || todayIso()
+    const isSingle = createForm.durationSpan === 'short' || createForm.durationSpan === 'single_day'
+    const endDate = isSingle ? startDate : createForm.endDate || startDate
+    const expectedSessions = Number(createForm.expectedSessions)
+    const targetHoursRaw = String(createForm.targetHours ?? '').trim()
+    const targetHours = targetHoursRaw ? Number(targetHoursRaw) : null
+
     if (!title) {
       setCreateError('Event title is required.')
       return
@@ -642,8 +970,20 @@ export function EventsManager() {
       setCreateError('Venue or location is required.')
       return
     }
+    if (endDate < startDate) {
+      setCreateError('End date cannot be earlier than start date.')
+      return
+    }
     if (!Number.isFinite(capacity) || capacity < 1) {
       setCreateError('Capacity must be a positive number.')
+      return
+    }
+    if (!Number.isFinite(expectedSessions) || expectedSessions < 1) {
+      setCreateError('Expected sessions must be at least 1.')
+      return
+    }
+    if (targetHours !== null && (!Number.isFinite(targetHours) || targetHours <= 0)) {
+      setCreateError('Target hours must be a positive number.')
       return
     }
 
@@ -652,15 +992,23 @@ export function EventsManager() {
       .map((t) => t.trim())
       .filter(Boolean)
 
+    const spanMeta = DURATION_META[createForm.durationSpan] || DURATION_META.single_day
+
     setCreateBusy(true)
     try {
       const payload = {
         title,
         type: createForm.type,
+        durationSpan: createForm.durationSpan,
+        durationLabel: spanMeta.label,
         venue,
-        date: createForm.date || todayIso(),
+        date: startDate,
+        startDate,
+        endDate,
         startTime: createForm.startTime || '09:00',
         endTime: createForm.endTime || '17:00',
+        expectedSessions: Math.round(expectedSessions),
+        ...(targetHours !== null ? { targetHours } : {}),
         capacity,
         allowWalkIns: Boolean(createForm.allowWalkIns),
         tracks,
@@ -672,7 +1020,7 @@ export function EventsManager() {
       })
       const createdEvent = normalizeEvent(created?.event || created || payload)
       setCreateOpen(false)
-      setCreateForm(INITIAL_FORM)
+      setCreateForm(createInitialForm())
       await loadEvents()
       if (createdEvent.id) {
         setSelectedEventId(createdEvent.id)
@@ -711,6 +1059,7 @@ export function EventsManager() {
                 style={{ height: 40 }}
                 onClick={() => {
                   setCreateError('')
+                  setCreateForm(createInitialForm())
                   setCreateOpen(true)
                 }}
               >
@@ -722,39 +1071,67 @@ export function EventsManager() {
         }
       />
 
-      {/* Top Mode Filter */}
-      <div className="row between mb-16" style={{ gap: 12, flexWrap: 'wrap' }}>
-        <div className="segmented" role="tablist" aria-label="Event type filter" style={{ flexWrap: 'wrap' }}>
-          {EVENT_TYPES.map((mode) => (
-            <button
-              key={mode.key}
-              type="button"
-              role="tab"
-              aria-selected={modeFilter === mode.key}
-              className={modeFilter === mode.key ? 'is-active' : ''}
-              onClick={() => setModeFilter(mode.key)}
-            >
-              {mode.label} ({modeCounts[mode.key] ?? 0})
-            </button>
-          ))}
+      {/* Top Mode & Duration Filters */}
+      <div className="stack stack-8 mb-16">
+        <div className="row between" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <div className="segmented" role="tablist" aria-label="Event type filter" style={{ flexWrap: 'wrap' }}>
+            {EVENT_TYPES.map((mode) => (
+              <button
+                key={mode.key}
+                type="button"
+                role="tab"
+                aria-selected={modeFilter === mode.key}
+                className={modeFilter === mode.key ? 'is-active' : ''}
+                onClick={() => setModeFilter(mode.key)}
+              >
+                {mode.label} ({modeCounts[mode.key] ?? 0})
+              </button>
+            ))}
+          </div>
+
+          <label className="search" style={{ width: 240, height: 40 }}>
+            <Icon name="search" size={16} />
+            <input
+              placeholder="Search events, venue, code…"
+              value={eventSearch}
+              onChange={(e) => setEventSearch(e.target.value)}
+              aria-label="Search events"
+            />
+          </label>
         </div>
 
-        <label className="search" style={{ width: 240, height: 40 }}>
-          <Icon name="search" size={16} />
-          <input
-            placeholder="Search events, venue, code…"
-            value={eventSearch}
-            onChange={(e) => setEventSearch(e.target.value)}
-            aria-label="Search events"
-          />
-        </label>
+        <div className="row between" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="segmented" role="tablist" aria-label="Event duration filter" style={{ flexWrap: 'wrap' }}>
+            {DURATION_SPANS.map((dur) => (
+              <button
+                key={dur.key}
+                type="button"
+                role="tab"
+                aria-selected={durationFilter === dur.key}
+                className={durationFilter === dur.key ? 'is-active' : ''}
+                onClick={() => setDurationFilter(dur.key)}
+              >
+                {dur.label} ({durationCounts[dur.key] ?? 0})
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Summary KPI Strip */}
       <div className="kpi-row mb-16" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+        <div className="kpi">
+          <div className="kpi__label">Active Simultaneously</div>
+          <div className="kpi__value" style={{ color: 'var(--teal-600)' }}>
+            {kpis.simultaneousEventsCount}
+          </div>
+          <div className="caption muted" style={{ marginTop: 2 }}>
+            {kpis.simultaneousCheckedInCount} checked in across live events
+          </div>
+        </div>
         <Kpi label="Active Events" value={kpis.activeCount} />
         <Kpi label="Total Registered" value={kpis.totalRegistered} />
-        <Kpi label="Total Checked In" value={kpis.totalCheckedIn} tone="present" />
+        <Kpi label="Live Checked In" value={kpis.totalCheckedIn} tone="present" />
         <Kpi
           label="Avg Turnout"
           value={`${kpis.avgTurnout}%`}
@@ -796,13 +1173,21 @@ export function EventsManager() {
             icon="calendar"
             title="No events or sessions found"
             body={
-              modeFilter === 'all' && !eventSearch
+              modeFilter === 'all' && durationFilter === 'all' && !eventSearch
                 ? 'Create your first hackathon, conference, workplace session, occasion, or workshop to start tracking live attendance.'
-                : 'No events match your current type filter or search query.'
+                : 'No events match your current type, duration, or search filters.'
             }
             action={
               !isAuditor ? (
-                <Button variant="primary" className="mt-16" onClick={() => setCreateOpen(true)}>
+                <Button
+                  variant="primary"
+                  className="mt-16"
+                  onClick={() => {
+                    setCreateError('')
+                    setCreateForm(createInitialForm())
+                    setCreateOpen(true)
+                  }}
+                >
                   <Icon name="plus" size={16} />
                   Create Event / Session
                 </Button>
@@ -823,7 +1208,8 @@ export function EventsManager() {
           <div className="stack stack-12">
             {filteredEvents.map((ev) => {
               const isSelected = ev.id === selectedEventId
-              const pct = Math.min(100, Math.round((ev.checkedIn / Math.max(ev.capacity, 1)) * 100))
+              const pct = Math.min(100, Math.round((ev.activeNowCount / Math.max(ev.capacity, 1)) * 100))
+              const dateRangeText = `${ev.startDate} → ${ev.endDate}`
               return (
                 <button
                   key={ev.id}
@@ -846,8 +1232,11 @@ export function EventsManager() {
                     transition: 'border-color 140ms ease, background 140ms ease',
                   }}
                 >
-                  <div className="row between mb-8" style={{ gap: 8, alignItems: 'center' }}>
-                    <TypePill type={ev.type} />
+                  <div className="row between mb-8" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div className="row row-6" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <TypePill type={ev.type} />
+                      <DurationPill span={ev.durationSpan} label={ev.durationLabel} />
+                    </div>
                     {ev.joinCode && (
                       <span
                         className="mono"
@@ -870,18 +1259,29 @@ export function EventsManager() {
                     {ev.title}
                   </div>
                   <div className="caption muted mt-4">
-                    {ev.venue} · {ev.date}
+                    {ev.venue}
                   </div>
                   <div className="caption muted">
-                    {ev.startTime} – {ev.endTime}
+                    {dateRangeText} · {ev.startTime} – {ev.endTime}
                   </div>
 
-                  {/* Mini capacity bar */}
+                  {/* Live status & mini capacity bar */}
                   <div style={{ marginTop: 12 }}>
-                    <div className="row between" style={{ fontSize: 12, marginBottom: 4 }}>
-                      <span className="muted">Checked in</span>
+                    <div className="row between" style={{ fontSize: 12, marginBottom: 4, alignItems: 'center' }}>
+                      <span
+                        className="badge"
+                        style={{
+                          padding: '2px 8px',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background: ev.activeNowCount > 0 ? 'var(--status-present-bg)' : 'var(--paper)',
+                          color: ev.activeNowCount > 0 ? 'var(--status-present-fg)' : 'var(--text-secondary)',
+                        }}
+                      >
+                        {ev.activeNowCount} live now
+                      </span>
                       <span className="mono" style={{ fontWeight: 600, color: 'var(--ink-900)' }}>
-                        {ev.checkedIn} / {ev.capacity}
+                        {ev.activeNowCount} / {ev.capacity}
                       </span>
                     </div>
                     <div
@@ -917,6 +1317,17 @@ export function EventsManager() {
                   <div className="stack stack-4" style={{ flex: '1 1 280px' }}>
                     <div className="row row-8" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
                       <TypePill type={selectedEvent.type} />
+                      <DurationPill span={selectedEvent.durationSpan} label={selectedEvent.durationLabel} />
+                      <span
+                        className="badge"
+                        style={{
+                          background: selectedEvent.activeNowCount > 0 ? 'var(--status-present-bg)' : 'var(--paper)',
+                          color: selectedEvent.activeNowCount > 0 ? 'var(--status-present-fg)' : 'var(--text-secondary)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {selectedEvent.activeNowCount} live now
+                      </span>
                       {selectedEvent.joinCode && (
                         <button
                           type="button"
@@ -952,7 +1363,10 @@ export function EventsManager() {
                       {selectedEvent.title}
                     </h2>
                     <div className="caption muted">
-                      {selectedEvent.venue} · {selectedEvent.date} · {selectedEvent.startTime} – {selectedEvent.endTime}
+                      {selectedEvent.venue} · {formatDateRange(selectedEvent.startDate, selectedEvent.endDate)} ·{' '}
+                      {selectedEvent.startTime} – {selectedEvent.endTime} · {selectedEvent.expectedSessions}{' '}
+                      {selectedEvent.expectedSessions === 1 ? 'session' : 'sessions'}
+                      {selectedEvent.targetHours ? ` · ${selectedEvent.targetHours}h target` : ''}
                     </div>
                     {selectedEvent.description && (
                       <p className="body mt-4" style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: '20px' }}>
@@ -1208,7 +1622,7 @@ export function EventsManager() {
                     }
                   />
                 ) : (
-                  <div className="table-wrap">
+                  <div className="table-wrap" style={{ overflowX: 'auto' }}>
                     <table className="table">
                       <thead>
                         <tr>
@@ -1217,12 +1631,24 @@ export function EventsManager() {
                           <th>Pass Code</th>
                           <th>Status</th>
                           <th className="num">Check-In</th>
+                          <th className="num">Sessions</th>
+                          <th className="num">Time Spent</th>
                           {!isAuditor && <th className="num">Action</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {visibleAttendees.map((att) => {
                           const isBusy = busyAttendeeId === att.id
+                          const statusBadgeTone = att.checkedIn
+                            ? 'present'
+                            : att.rsvpStatus === 'checked_out'
+                              ? 'manual'
+                              : 'excused'
+                          const statusLabel = att.checkedIn
+                            ? 'Checked In'
+                            : att.rsvpStatus === 'checked_out'
+                              ? 'Checked Out'
+                              : 'Registered'
                           return (
                             <tr key={att.id || `${att.name}-${att.passCode}`}>
                               <td>
@@ -1261,23 +1687,38 @@ export function EventsManager() {
                                 </span>
                               </td>
                               <td>
-                                <Badge status={att.checkedIn ? 'present' : 'excused'}>
-                                  {att.checkedIn ? 'Checked In' : 'Registered'}
-                                </Badge>
+                                <Badge status={statusBadgeTone}>{statusLabel}</Badge>
                               </td>
                               <td className="num">{formatCheckInTime(att.checkedInAt)}</td>
+                              <td className="num mono">
+                                {att.sessionsAttended} / {selectedEvent.expectedSessions}
+                              </td>
+                              <td className="num mono">{formatMinutesSpent(att.totalMinutesSpent)}</td>
                               {!isAuditor && (
                                 <td className="num">
-                                  <Button
-                                    variant={att.checkedIn ? 'secondary' : 'primary'}
-                                    style={{ height: 32, fontSize: 12, padding: '0 12px' }}
-                                    loading={isBusy}
-                                    disabled={Boolean(busyAttendeeId && !isBusy)}
-                                    onClick={() => handleToggleCheckIn(att)}
-                                  >
-                                    <Icon name={att.checkedIn ? 'checkCircle' : 'check'} size={13} />
-                                    {att.checkedIn ? 'Checked In' : 'Check in'}
-                                  </Button>
+                                  {att.checkedIn ? (
+                                    <Button
+                                      variant="secondary"
+                                      style={{ height: 32, fontSize: 12, padding: '0 12px' }}
+                                      loading={isBusy}
+                                      disabled={Boolean(busyAttendeeId && !isBusy)}
+                                      onClick={() => handleDeskCheckOut(att)}
+                                    >
+                                      <Icon name="logout" size={13} />
+                                      Check Out
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      variant="primary"
+                                      style={{ height: 32, fontSize: 12, padding: '0 12px' }}
+                                      loading={isBusy}
+                                      disabled={Boolean(busyAttendeeId && !isBusy)}
+                                      onClick={() => handleDeskCheckIn(att)}
+                                    >
+                                      <Icon name="check" size={13} />
+                                      Check In
+                                    </Button>
+                                  )}
                                 </td>
                               )}
                             </tr>
@@ -1350,6 +1791,34 @@ export function EventsManager() {
                 </select>
               </Field>
 
+              <Field label="Duration Span" id="ev-duration-span">
+                <select
+                  id="ev-duration-span"
+                  className="select"
+                  value={createForm.durationSpan}
+                  onChange={(e) => handleDurationSpanChange(e.target.value)}
+                >
+                  {DURATION_SPANS.filter((d) => d.key !== 'all').map((dur) => (
+                    <option key={dur.key} value={dur.key}>
+                      {dur.formLabel}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 12 }}>
+              <Field label="Venue / Location" id="ev-venue">
+                <input
+                  id="ev-venue"
+                  className="input"
+                  placeholder="e.g. Main Auditorium, Lagos Hub"
+                  value={createForm.venue}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, venue: e.target.value }))}
+                  required
+                />
+              </Field>
+
               <Field label="Capacity" id="ev-capacity">
                 <input
                   id="ev-capacity"
@@ -1364,28 +1833,45 @@ export function EventsManager() {
               </Field>
             </div>
 
-            <Field label="Venue / Location" id="ev-venue">
-              <input
-                id="ev-venue"
-                className="input"
-                placeholder="e.g. Main Auditorium, Lagos Hub"
-                value={createForm.venue}
-                onChange={(e) => setCreateForm((f) => ({ ...f, venue: e.target.value }))}
-                required
-              />
-            </Field>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 12 }}>
-              <Field label="Date" id="ev-date">
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Field label="Start Date" id="ev-start-date">
                 <input
-                  id="ev-date"
+                  id="ev-start-date"
                   className="input"
                   type="date"
-                  value={createForm.date}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, date: e.target.value }))}
+                  value={createForm.startDate}
+                  onChange={(e) => handleStartDateChange(e.target.value)}
                   required
                 />
               </Field>
+
+              <Field
+                label="End Date"
+                id="ev-end-date"
+                hint={
+                  createForm.durationSpan === 'short' || createForm.durationSpan === 'single_day'
+                    ? 'Auto-synced to Start Date.'
+                    : 'Adjustable across days, weeks, or months.'
+                }
+              >
+                <input
+                  id="ev-end-date"
+                  className="input"
+                  type="date"
+                  min={createForm.startDate}
+                  value={
+                    createForm.durationSpan === 'short' || createForm.durationSpan === 'single_day'
+                      ? createForm.startDate
+                      : createForm.endDate
+                  }
+                  disabled={createForm.durationSpan === 'short' || createForm.durationSpan === 'single_day'}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, endDate: e.target.value }))}
+                  required
+                />
+              </Field>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <Field label="Start Time" id="ev-start">
                 <input
                   id="ev-start"
@@ -1404,6 +1890,43 @@ export function EventsManager() {
                   value={createForm.endTime}
                   onChange={(e) => setCreateForm((f) => ({ ...f, endTime: e.target.value }))}
                   required
+                />
+              </Field>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Field
+                label="Expected Sessions"
+                id="ev-expected-sessions"
+                hint="e.g. 1, 3, 18, 32"
+              >
+                <input
+                  id="ev-expected-sessions"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={createForm.expectedSessions}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, expectedSessions: e.target.value }))}
+                  required
+                />
+              </Field>
+
+              <Field
+                label="Target Hours (optional)"
+                id="ev-target-hours"
+                hint="Leave blank if untracked."
+              >
+                <input
+                  id="ev-target-hours"
+                  className="input"
+                  type="number"
+                  min={0.5}
+                  step={0.5}
+                  max={5000}
+                  placeholder="Optional (e.g. 8, 40, 160)"
+                  value={createForm.targetHours}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, targetHours: e.target.value }))}
                 />
               </Field>
             </div>
