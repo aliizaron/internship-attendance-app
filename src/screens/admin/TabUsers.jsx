@@ -41,20 +41,20 @@ function accountStatusMeta(status) {
 
 export function TabUsers({ users, campuses, cohorts, access, store, onReload, settings: settingsProp }) {
   const { isAuditor, isCampusAdmin, isSuperAdmin, canWrite, campusScope } = access
-  const SUPER_ADMIN_ASSIGNABLE = ['programme_admin', 'super_admin']
+  const SUPER_ADMIN_ASSIGNABLE = ['programme_admin']
   const PROGRAMME_ADMIN_ASSIGNABLE = ['supervisor', 'auditor', 'internee']
   const assignableRoles = isSuperAdmin ? SUPER_ADMIN_ASSIGNABLE : PROGRAMME_ADMIN_ASSIGNABLE
   const canManageUser = (u) => {
     if (isAuditor || !canWrite) return false
     const r = u?.role === 'admin' ? 'programme_admin' : u?.role || 'internee'
-    if (isSuperAdmin) return ['programme_admin', 'super_admin'].includes(r)
+    if (isSuperAdmin) return r === 'programme_admin'
     return ['supervisor', 'auditor', 'internee'].includes(r)
   }
   const superAdminCount = useMemo(
     () => (Array.isArray(users) ? users.filter((u) => u.role === 'super_admin').length : 0),
     [users],
   )
-  const superAdminLimitReached = superAdminCount >= 2
+  const superAdminLimitReached = superAdminCount >= 1
 
   const [localSettings, setLocalSettings] = useState(settingsProp || DEFAULT_SETTINGS)
   const [togglingSelfReg, setTogglingSelfReg] = useState(false)
@@ -275,8 +275,8 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
             </div>
             <div className="caption muted">
               {selfRegEnabled
-                ? 'Open (Self-registration enabled for Members & Supervisors)'
-                : 'Restricted (Super Admin / Admins create all accounts)'}
+                ? 'Open (Self-registration enabled for Attendees / Members only)'
+                : 'Restricted (Super Admin & Programme Admins create all accounts)'}
             </div>
           </div>
           <Button
@@ -293,9 +293,9 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
         <div className="inline-note inline-note--info" data-testid="admin-promotion-banner">
           <Icon name="zap" size={16} />
           <div>
-            <strong>Super Admin Authority</strong> (Super Admins: <strong>{superAdminCount} / 2</strong>) — You create
-            and oversee <strong>Programme Admins</strong> (and up to 2 Super Admins). Programme Admins create and
-            manage Supervisors, Auditors, and Attendees.
+            <strong>Super Admin Authority</strong> (Sole Super Admin: <strong>{superAdminCount} / 1</strong>) — You
+            create and oversee <strong>Programme Admins</strong> only. Programme Admins create and manage
+            Supervisors, Auditors, and Members.
           </div>
         </div>
       ) : (
@@ -651,7 +651,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                   id="u-role"
                   hint={
                     isSuperAdmin
-                      ? 'Super Admin creates Programme Admins (or a 2nd Super Admin, max 2).'
+                      ? 'Super Admin creates Programme Admins only (only 1 Super Admin exists).'
                       : 'Programme Admin creates Supervisors, Auditors, and Attendees.'
                   }
                 >

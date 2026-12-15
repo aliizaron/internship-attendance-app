@@ -26,7 +26,7 @@ const ROLE_AUTHORITY_GUIDE = [
   {
     role: 'Super Admin',
     email: null,
-    access: 'First person to sign in becomes Super Admin (max 2 Super Admins) — full platform control, creates/promotes Admins & users with their real emails, permits events, and sets self-registration policy',
+    access: 'Sole Super Admin (first person to sign in, 1 only) — creates & oversees Programme Admins, permits events, and sets self-registration policy',
     tone: 'var(--teal-600)',
     bg: 'var(--teal-100)',
   },
@@ -788,11 +788,11 @@ export function Login() {
                   lineHeight: '17px',
                 }}
               >
-                <strong>System Genesis &amp; Hierarchy:</strong> The <strong>first person to sign in</strong>{' '}
-                (with any working email or Google account) becomes <strong>Super Admin</strong> (max 2).
+                <strong>System Genesis &amp; Hierarchy:</strong> Only <strong>1 Super Admin</strong> exists (the{' '}
+                <strong>first person to sign in</strong> with any working email or Google account).
                 Super Admin creates &amp; oversees <strong>Programme Admins</strong>; Programme Admins
                 create &amp; oversee <strong>Supervisors</strong>, <strong>Auditors</strong>, and{' '}
-                <strong>Attendees</strong>.
+                <strong>Members</strong>.
               </div>
               <p className="caption muted" style={{ margin: 0, lineHeight: '17px' }}>
                 Each account opens only its own portal:
@@ -1139,27 +1139,34 @@ export function Verify() {
           ))}
         </div>
 
-        {error ? (
+        {error && (
           <div className="inline-note inline-note--error">
             <Icon name="alert" size={16} />
             <span>{error}</span>
           </div>
-        ) : verificationCodeHint ? (
-          <div className="inline-note inline-note--info">
+        )}
+
+        {verificationCodeHint && (
+          <div className="inline-note inline-note--info" data-testid="otp-local-code">
             <Icon name="info" size={16} />
-            <span>
-              Verification code: <span className="mono strong">{formattedCodeHint}</span>
-            </span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>
+                Code: <span className="mono strong">{formattedCodeHint}</span>
+              </div>
+              <div className="caption muted" style={{ marginTop: 2 }}>
+                Email delivery is in local mode (add SMTP settings in <code>.env</code> to send to your inbox).
+              </div>
+            </div>
             <button
               type="button"
               className="text-btn"
-              style={{ marginLeft: 'auto' }}
+              style={{ marginLeft: 'auto', flexShrink: 0 }}
               onClick={() => setDigits(String(verificationCodeHint).slice(0, 6).split(''))}
             >
               {t('auth.useCode')}
             </button>
           </div>
-        ) : null}
+        )}
 
         <Button
           type="submit"

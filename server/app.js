@@ -5384,10 +5384,12 @@ export function createApp() {
       }
       const normalizedRole = normalizeRole(role)
       if (isSuperAdminRole(req.user.role)) {
-        if (!['programme_admin', 'super_admin'].includes(normalizedRole)) {
+        if (normalizedRole !== 'programme_admin') {
           return res.status(403).json({
             error:
-              'Super Admin creates Programme Admins (or a 2nd Super Admin). Programme Admins create Supervisors, Auditors, and Attendees.',
+              normalizedRole === 'super_admin'
+                ? 'Only 1 Super Admin is allowed in the system.'
+                : 'Super Admin creates Programme Admins only. Programme Admins create Supervisors, Auditors, and Attendees.',
           })
         }
       } else {
@@ -5410,10 +5412,10 @@ export function createApp() {
         }
         if (role === 'super_admin') {
           const superAdminCount = db.users.filter((u) => u.role === 'super_admin').length
-          if (superAdminCount >= 2) {
+          if (superAdminCount >= 1) {
             return {
               errorStatus: 409,
-              error: 'Maximum of 2 Super Admins allowed in the system.',
+              error: 'Only 1 Super Admin is allowed in the system.',
             }
           }
         }
@@ -5545,12 +5547,17 @@ export function createApp() {
 
         if (isSuperAdminRole(req.user.role)) {
           const isManagedBySuper = ['programme_admin', 'super_admin'].includes(targetNormRole)
-          const nextAllowedForSuper = ['programme_admin', 'super_admin'].includes(nextNormRole)
+          const nextAllowedForSuper =
+            targetNormRole === 'super_admin'
+              ? nextNormRole === 'super_admin'
+              : nextNormRole === 'programme_admin'
           if (!isManagedBySuper || !nextAllowedForSuper) {
             return {
               errorStatus: 403,
               error:
-                'Super Admin manages Programme Admins (and Super Admins). Programme Admins manage Supervisors, Auditors, and Attendees.',
+                nextNormRole === 'super_admin' && targetNormRole !== 'super_admin'
+                  ? 'Only 1 Super Admin is allowed in the system.'
+                  : 'Super Admin creates and manages Programme Admins only. Programme Admins manage Supervisors, Auditors, and Attendees.',
             }
           }
         } else {
@@ -5578,10 +5585,10 @@ export function createApp() {
           const superAdminCount = db.users.filter(
             (u) => u.role === 'super_admin' && u.id !== user.id,
           ).length
-          if (superAdminCount >= 2) {
+          if (superAdminCount >= 1) {
             return {
               errorStatus: 409,
-              error: 'Maximum of 2 Super Admins allowed in the system.',
+              error: 'Only 1 Super Admin is allowed in the system.',
             }
           }
         }
