@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from './icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
@@ -242,24 +242,35 @@ export function BottomNav() {
 /* ---------------- Desktop shell ---------------- */
 
 export function DesktopShell({ role, nav, active, children, user }) {
+  const [menuOpen, setMenuOpen] = useState(false)
   const path = window.location.hash.replace(/^#/, '')
   return (
     <div className="shell">
-      <aside className="sidebar">
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+      <aside className={'sidebar' + (menuOpen ? ' is-open' : '')}>
         <div className="sidebar__logo">
-          IAS
-          <span
-            style={{
-              display: 'block',
-              fontSize: 10,
-              letterSpacing: '0.12em',
-              color: '#8fa7ae',
-              fontWeight: 500,
-              marginTop: 6,
-            }}
+          <div>
+            IAS
+            <span
+              style={{
+                display: 'block',
+                fontSize: 10,
+                letterSpacing: '0.12em',
+                color: '#8fa7ae',
+                fontWeight: 500,
+                marginTop: 6,
+              }}
+            >
+              {role.toUpperCase()}
+            </span>
+          </div>
+          <button
+            className="btn btn--icon sidebar__close"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Close menu"
           >
-            {role.toUpperCase()}
-          </span>
+            <Icon name="x" size={18} />
+          </button>
         </div>
         <nav className="sidebar__nav">
           {nav.map((item) => {
@@ -269,6 +280,7 @@ export function DesktopShell({ role, nav, active, children, user }) {
                 key={item.to}
                 href={'#' + item.to}
                 className={'sidebar__item' + (isActive || active === item.to ? ' is-active' : '')}
+                onClick={() => setMenuOpen(false)}
               >
                 <Icon name={item.icon} size={18} />
                 {item.label}
@@ -286,14 +298,14 @@ export function DesktopShell({ role, nav, active, children, user }) {
         </div>
       </aside>
       <div className="workspace">
-        <TopBar />
+        <TopBar onMenuOpen={() => setMenuOpen(true)} />
         <main className="content">{children}</main>
       </div>
     </div>
   )
 }
 
-export function TopBar() {
+export function TopBar({ onMenuOpen }) {
   const { profile, now } = useStore()
   const date = now.toLocaleDateString('en-GB', {
     weekday: 'short',
@@ -302,6 +314,11 @@ export function TopBar() {
   })
   return (
     <header className="topbar">
+      <button className="btn btn--icon mobile-menu-btn" onClick={onMenuOpen} aria-label="Open menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
       <button className="campus-switch">
         {profile.campus}
         <Icon name="chevronDown" size={16} />
