@@ -162,10 +162,7 @@ export function SupervisorShell({ children, queueCount, active }) {
   const baseNav = NAV.map((n) =>
     n.to === '/supervisor/exceptions' ? { ...n, count: queueCount || undefined } : n,
   )
-  const canViewAdmin = ['programme_admin', 'campus_admin', 'admin', 'auditor'].includes(role) || path.startsWith('/admin')
-  const nav = canViewAdmin
-    ? [...baseNav, { to: '/admin', label: 'Admin Console', icon: 'grid', match: ['/admin'] }]
-    : baseNav
+  const nav = baseNav
 
   const notifications = useMemo(() => {
     const raw = Array.isArray(store.notifications) ? store.notifications : []
@@ -194,9 +191,10 @@ export function SupervisorShell({ children, queueCount, active }) {
     } catch {
       /* keep optimistic read state */
     }
-    if (notif.to || notif.link) {
+    const target = String(notif.to || notif.link || '').replace(/^#/, '')
+    if (target.startsWith('/supervisor/')) {
       setNotifOpen(false)
-      navigate(notif.to || notif.link)
+      navigate(target)
     }
   }
 
@@ -276,6 +274,16 @@ export function SupervisorShell({ children, queueCount, active }) {
           <BellIcon size={15} />
           <span>Notifications</span>
           {unreadCount > 0 && <CountBadge danger>{unreadCount}</CountBadge>}
+        </button>
+
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={() => store.logout()}
+          style={{ height: 34, padding: '0 12px', fontSize: 13 }}
+        >
+          <Icon name="logout" size={15} />
+          <span>Sign out</span>
         </button>
       </div>
 

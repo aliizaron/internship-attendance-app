@@ -75,7 +75,7 @@ export function Result({ kind }) {
             }}
           >
             <div className="result__time" style={{ color: SUCCESS_GREEN }}>
-              {at || '08:02'}
+              {at || '—'}
             </div>
             <div className="body strong ink">{campus}</div>
             {checkout ? (
@@ -251,7 +251,9 @@ export function Result({ kind }) {
     already: {
       icon: 'checkCircle',
       title: "You're already checked in",
-      body: `You checked in at ${serverMatch?.in || serverMatch?.at || today.in || '08:02'} at ${serverMatch?.campus || profile.campus}.`,
+      body: (serverMatch?.in || serverMatch?.at || today.in)
+        ? `You checked in at ${serverMatch?.in || serverMatch?.at || today.in} at ${serverMatch?.campus || profile.campus}.`
+        : `You have already checked in today at ${serverMatch?.campus || profile.campus}.`,
       primary: 'View today',
       onPrimary: () => navigate('/home'),
       secondary: 'Done',

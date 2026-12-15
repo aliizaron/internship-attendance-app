@@ -9,7 +9,6 @@ import {
 import api, { clearAuthToken, getAuthToken, setAuthToken } from '../lib/api.js'
 import { getDeviceId, getDeviceLabel } from '../lib/device.js'
 
-const CLOCK_KEY = 'ias-clock-v1'
 export const OFFLINE_QUEUE_KEY = 'ias-offline-queue-v1'
 
 export const ALL_ROLES = [
@@ -33,12 +32,6 @@ export function isSupervisorRole(role) {
   return SUPERVISOR_ROLES.has(role)
 }
 
-export const CLOCKS = {
-  early: { label: '07:12', time: '07:12', hint: 'before the window' },
-  morning: { label: '08:12', time: '08:12', hint: 'window open' },
-  evening: { label: '16:42', time: '16:42', hint: 'check-out open' },
-}
-
 export const DEFAULT_SYSTEM_CONFIG = {
   checkinOpen: '07:30',
   checkinClose: '09:30',
@@ -59,26 +52,20 @@ export const WINDOW = {
 }
 
 export const USER = {
-  id: 'p0',
-  name: 'Adaeze Okafor',
-  firstName: 'Adaeze',
-  email: 'adaeze@example.com',
+  id: '',
+  name: '',
+  firstName: '',
+  email: '',
   campus: 'Lagos Main',
-  programme: 'Data & Analytics',
-  initials: 'AO',
-  device: 'Pixel 7a · Android 15',
+  programme: '',
+  initials: 'IA',
+  device: '',
   role: 'internee',
-  startedAt: '2026-10-06',
+  startedAt: '',
 }
 
-function loadClock() {
-  try {
-    const saved = localStorage.getItem(CLOCK_KEY)
-    if (saved && CLOCKS[saved]) return saved
-  } catch {
-    /* ignore */
-  }
-  return 'morning'
+function formatCurrentHHMM(date = new Date()) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 function loadOfflineQueue() {
@@ -215,7 +202,7 @@ function createInitialState() {
     authed: false,
     onboarded: false,
     pendingEmail: '',
-    demoOtpCode: '',
+    verificationCodeHint: '',
     email: '',
     role: 'internee',
     profile: USER,
@@ -236,7 +223,6 @@ function createInitialState() {
     sseConnected: false,
     systemConfig: DEFAULT_SYSTEM_CONFIG,
     offlineQueue: loadOfflineQueue(),
-    clock: loadClock(),
     roster: [],
     queue: [],
     decisions: [],
@@ -245,7 +231,6 @@ function createInitialState() {
     authConfig: {
       googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
       googleEnabled: Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID),
-      demoMode: true,
     },
   }
 }
@@ -256,9 +241,7 @@ export function StoreProvider({ children }) {
   const [state, setState] = useState(createInitialState)
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
-
-  const clockRef = useRef(state.clock)
-  clockRef.current = state.clock
+  const [now, setNow] = useState(() => new Date())
 
   const roleRef = useRef(state.role)
   roleRef.current = state.role
@@ -272,12 +255,11 @@ export function StoreProvider({ children }) {
   const syncingQueueRef = useRef(false)
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CLOCK_KEY, state.clock)
-    } catch {
-      /* ignore */
-    }
-  }, [state.clock])
+    const timer = setInterval(() => {
+      setNow(new Date())
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     persistOfflineQueue(state.offlineQueue)
@@ -726,7 +708,7 @@ export function StoreProvider({ children }) {
           ...s,
           authed: true,
           pendingEmail: '',
-          demoOtpCode: '',
+          verificationCodeHint: '',
           profile,
           email: profile.email || s.email,
           role: profile.role || s.role,
@@ -738,7 +720,7 @@ export function StoreProvider({ children }) {
                 : s.onboarded,
         }))
       } else {
-        setState((s) => ({ ...s, authed: true, pendingEmail: '', demoOtpCode: '' }))
+        setState((s) => ({ ...s, authed: true, pendingEmail: '', verificationCodeHint: '' }))
       }
 
       const tasks = [refreshMe(), refreshNotifications()]
@@ -834,21 +816,8 @@ export function StoreProvider({ children }) {
     }
   }, [refreshMe, refreshNotifications, refreshSupervisor, syncOfflineQueue])
 
-  /* Clock & time derived helpers */
-  const now = useMemo(() => {
-    const d = new Date()
-    const entry = CLOCKS[state.clock] || CLOCKS.morning
-    const [h, m] = entry.time.split(':').map(Number)
-    d.setHours(h, m, 0, 0)
-    return d
-  }, [state.clock])
-
+  /* Real-time derived helper */
   const nowMin = now.getHours() * 60 + now.getMinutes()
-
-  const setClock = useCallback((clock) => {
-    if (!CLOCKS[clock]) return
-    setState((s) => ({ ...s, clock }))
-  }, [])
 
   /* ---------------- Auth Actions ---------------- */
 
@@ -860,7 +829,7 @@ export function StoreProvider({ children }) {
       // IMPORTANT: do NOT set authed: true here!
       pendingEmail: cleaned,
       email: cleaned,
-      demoOtpCode: res?.demoCode || res?.code || '',
+      verificationCodeHint: res?.verificationCodeHint || res?.devCode || res?.demoCode || res?.code || '',
     }))
     return res
   }, [])
@@ -894,6 +863,19 @@ export function StoreProvider({ children }) {
     [hydrateAfterAuth],
   )
 
+  const register = useCallback(
+    async (payload = {}) => {
+      const res = await api.registerUser({
+        ...payload,
+        deviceId: payload.deviceId || getDeviceId(),
+        deviceLabel: payload.deviceLabel || getDeviceLabel(),
+      })
+      await hydrateAfterAuth(res)
+      return res
+    },
+    [hydrateAfterAuth],
+  )
+
   // Legacy alias kept safe (never prematurely authenticates)
   const login = useCallback(
     async (email) => {
@@ -913,51 +895,21 @@ export function StoreProvider({ children }) {
     roleRef.current = 'internee'
     setState((s) => ({
       ...createInitialState(),
-      clock: s.clock,
       authConfig: s.authConfig,
       systemConfig: s.systemConfig,
     }))
     showToast('Signed out')
   }, [showToast])
 
-  const switchRole = useCallback(
-    async (role) => {
-      const res = await api.switchRole(role)
-      if (res?.token || res?.accessToken) {
-        setAuthToken(res.token || res.accessToken)
-      }
-      const rawUser = res?.user || res?.profile
-      const nextRole = rawUser?.role || role
-      roleRef.current = nextRole
-      setState((s) => ({
-        ...s,
-        authed: true,
-        role: nextRole,
-        profile: rawUser ? normalizeProfile(rawUser) : { ...s.profile, role: nextRole },
-      }))
-      const tasks = [refreshMe(), refreshNotifications()]
-      if (isSupervisorRole(nextRole)) {
-        tasks.push(refreshSupervisor(nextRole))
-      }
-      await Promise.allSettled(tasks)
-      showToast(`Switched to ${nextRole}`)
-      return res
-    },
-    [refreshMe, refreshNotifications, refreshSupervisor, showToast],
-  )
-
   /* ---------------- Attendance & Internee Actions ---------------- */
 
   const scanCode = useCallback(
     async (payload = {}) => {
-      const clockKey = payload.clock || clockRef.current || 'morning'
-      const clockOverride = payload.clockOverride || CLOCKS[clockKey]?.time || CLOCKS.morning.time
       const idempotencyKey = payload.idempotencyKey || generateIdempotencyKey('scan')
       const clientTime = payload.clientTime || new Date().toISOString()
+      const { clock: _ignoredClock, clockOverride: _ignoredClockOverride, ...rest } = payload
       const body = {
-        ...payload,
-        clock: clockKey,
-        clockOverride,
+        ...rest,
         idempotencyKey,
         clientTime,
         deviceId: payload.deviceId || getDeviceId(),
@@ -1012,7 +964,7 @@ export function StoreProvider({ children }) {
     async (payload = {}) => {
       const res = await scanCode({ mode: 'in', ...payload })
       return {
-        at: res?.time || res?.at || res?.record?.in || CLOCKS[clockRef.current]?.time,
+        at: res?.time || res?.at || res?.record?.in || formatCurrentHHMM(),
         late: Boolean(res?.late || res?.status === 'late'),
         ...res,
       }
@@ -1023,7 +975,7 @@ export function StoreProvider({ children }) {
   const checkOut = useCallback(
     async (payload = {}) => {
       const res = await scanCode({ mode: 'out', ...payload })
-      return res?.time || res?.at || res?.record?.out || CLOCKS[clockRef.current]?.time
+      return res?.time || res?.at || res?.record?.out || formatCurrentHHMM()
     },
     [scanCode],
   )
@@ -1256,28 +1208,6 @@ export function StoreProvider({ children }) {
     [refreshSupervisor, showToast],
   )
 
-  /* ---------------- Demo Reset ---------------- */
-
-  const reset = useCallback(async () => {
-    try {
-      await api.resetDemo()
-    } catch {
-      /* proceed with local reset even if server unreachable */
-    }
-    clearAuthToken()
-    authedRef.current = false
-    roleRef.current = 'internee'
-    offlineQueueRef.current = []
-    persistOfflineQueue([])
-    setState((s) => ({
-      ...createInitialState(),
-      offlineQueue: [],
-      clock: 'morning',
-      authConfig: s.authConfig,
-    }))
-    showToast('Demo reset')
-  }, [showToast])
-
   /* ---------------- Derived Stats & Windows ---------------- */
 
   const stats = useMemo(() => {
@@ -1352,13 +1282,12 @@ export function StoreProvider({ children }) {
     canCheckIn,
     canCheckOut,
     isLateNow,
-    setClock,
     login,
+    register,
     requestOtp,
     verifyOtp,
     loginWithGoogle,
     logout,
-    switchRole,
     scanCode,
     checkIn,
     checkOut,
@@ -1387,8 +1316,6 @@ export function StoreProvider({ children }) {
     decide,
     manualEntry,
     rotateDisplay,
-    reset,
-    resetAll: reset,
     showToast,
     toast,
     setToast,

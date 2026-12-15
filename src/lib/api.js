@@ -146,19 +146,20 @@ export function verifyOtp(email, code, extra = {}) {
   })
 }
 
+export function registerUser(payload) {
+  return request('/api/auth/register', {
+    method: 'POST',
+    body: payload,
+    skipAuth: true,
+  })
+}
+
 export function getMe() {
   return request('/api/auth/me')
 }
 
 export function logout() {
   return request('/api/auth/logout', { method: 'POST' })
-}
-
-export function switchRole(role) {
-  return request('/api/auth/switch-role', {
-    method: 'POST',
-    body: { role },
-  })
 }
 
 /* ---------------- Kiosk ---------------- */
@@ -683,12 +684,6 @@ export function getEventsStreamUrl() {
   return `/api/events/stream?token=${encodeURIComponent(getAuthToken() || '')}`
 }
 
-/* ---------------- Demo ---------------- */
-
-export function resetDemo() {
-  return request('/api/demo/reset', { method: 'POST' })
-}
-
 export const api = {
   getAuthToken,
   setAuthToken,
@@ -698,9 +693,9 @@ export const api = {
   loginWithGoogle,
   requestOtp,
   verifyOtp,
+  registerUser,
   getMe,
   logout,
-  switchRole,
   getKioskToken,
   sendKioskHeartbeat,
   revokeKioskToken,
@@ -781,7 +776,6 @@ export const api = {
   deleteWebhook,
   testWebhook,
   getEventsStreamUrl,
-  resetDemo,
 }
 
 export default api

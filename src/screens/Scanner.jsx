@@ -3,7 +3,6 @@ import jsQR from 'jsqr'
 import { Button, Field, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
-import { getKioskToken } from '../lib/api.js'
 import { navigate } from '../router.jsx'
 
 const SCAN_INTERVAL_MS = 120
@@ -58,7 +57,6 @@ export function Scanner({ mode = 'in' }) {
   const [manualOpen, setManualOpen] = useState(false)
   const [manualCode, setManualCode] = useState('')
   const [manualError, setManualError] = useState('')
-  const [demoOpen, setDemoOpen] = useState(false)
 
   const [facingMode, setFacingMode] = useState('environment')
   const [torch, setTorch] = useState(false)
@@ -141,11 +139,10 @@ export function Scanner({ mode = 'in' }) {
         mode,
         idempotencyKey,
         clientTime,
-        ...(payload.simulate ? { simulate: payload.simulate } : {}),
       }
 
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-      if (isOffline && !payload.simulate) {
+      if (isOffline) {
         try {
           await queueOfflineScan(scanPayload)
         } finally {
@@ -169,7 +166,7 @@ export function Scanner({ mode = 'in' }) {
           err?.code === 'NETWORK_ERROR' ||
           err?.name === 'TypeError'
 
-        if (networkFailure && !payload.simulate) {
+        if (networkFailure) {
           await queueOfflineScan(scanPayload)
           processingRef.current = false
           setDetected(false)
@@ -431,45 +428,6 @@ export function Scanner({ mode = 'in' }) {
     await submitScan({ backupCode: clean })
   }
 
-  const runDemoOutcome = async (simulate) => {
-    if (simulate === 'valid') {
-      try {
-        const siteSlug =
-          store.profile?.campusId ||
-          String(store.profile?.campus || 'lagos-main')
-            .toLowerCase()
-            .replace(/\s+/g, '-')
-        const tokenData = await getKioskToken(siteSlug)
-        if (tokenData?.payload) {
-          await submitScan({ qrPayload: tokenData.payload })
-          return
-        }
-      } catch {
-        /* fallback to simulated valid if kiosk endpoint is unreachable */
-      }
-    }
-    await submitScan({ simulate })
-  }
-
-  const demoOutcomes = checkout
-    ? [
-        ['Valid code', 'valid'],
-        ['Code expired', 'expired'],
-        ['Held for review', 'held'],
-        ['Invalid code', 'invalid'],
-        ['No connection', 'queued'],
-      ]
-    : [
-        ['Valid code', 'valid'],
-        ['Code expired', 'expired'],
-        ['Already checked in', 'already'],
-        ['Outside window', 'closed'],
-        ['Device not approved', 'device'],
-        ['Held for review', 'held'],
-        ['Invalid code', 'invalid'],
-        ['Saved offline', 'queued'],
-      ]
-
   const cornerStyle = detected
     ? { borderColor: '#2ec4b6', boxShadow: '0 0 12px rgba(46, 196, 182, 0.55)' }
     : undefined
@@ -643,47 +601,6 @@ export function Scanner({ mode = 'in' }) {
               <Icon name="qr" size={16} />
               Enter Kiosk Code
             </button>
-          </div>
-
-          <div className="demo-scan" style={{ padding: demoOpen ? 14 : '10px 14px' }}>
-            <button
-              type="button"
-              onClick={() => setDemoOpen((o) => !o)}
-              aria-expanded={demoOpen}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                color: '#c98a2e',
-              }}
-            >
-              <span className="demo-scan__label" style={{ marginBottom: 0 }}>
-                Simulate outcome (Demo)
-              </span>
-              <Icon
-                name="chevronDown"
-                size={15}
-                style={{
-                  transform: demoOpen ? 'rotate(180deg)' : 'none',
-                  transition: 'transform 160ms ease',
-                }}
-              />
-            </button>
-            {demoOpen && (
-              <div className="demo-scan__grid" style={{ marginTop: 10 }}>
-                {demoOutcomes.map(([label, sim]) => (
-                  <button
-                    key={sim}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => runDemoOutcome(sim)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           <div className="scanner__controls">

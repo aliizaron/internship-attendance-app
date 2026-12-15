@@ -28,6 +28,7 @@ import { AdminDashboard } from './screens/admin/AdminDashboard.jsx'
 const Scanner = lazy(() => import('./screens/Scanner.jsx').then((m) => ({ default: m.Scanner })))
 const Kiosk = lazy(() => import('./screens/Kiosk.jsx').then((m) => ({ default: m.Kiosk })))
 
+const INTERNEE_ROUTES = ['/', '/home', '/logbook', '/events', '/requests', '/history', '/schedule', '/profile', '/scan', '/result', '/days', '/welcome']
 const PUBLIC = ['/login', '/verify', '/kiosk', '/verify-cert']
 
 function RouteFallback() {
@@ -40,84 +41,8 @@ function RouteFallback() {
   )
 }
 
-function DemoBar() {
-  const { clock, setClock, resetAll, authed, profile, switchRole } = useStore()
-  const rawPath = useRoute()
-  const path = rawPath.split('?')[0]
-
-  const isSupervisor = path.startsWith('/supervisor')
-  const isAdmin = path.startsWith('/admin')
-  const isAuditor = isAdmin && profile?.role === 'auditor'
-  const isKiosk = path.startsWith('/kiosk')
-
-  async function jumpRole(role, target) {
-    if (authed && typeof switchRole === 'function') {
-      try {
-        await switchRole(role)
-      } catch {
-        // fallback to direct navigation
-      }
-    }
-    navigate(target)
-  }
-
-  return (
-    <div className="demo-bar">
-      <span className="demo-bar__tag">Demo</span>
-      <button
-        className={'demo-bar__link' + (!isSupervisor && !isAdmin && !isKiosk ? ' is-active' : '')}
-        onClick={() => jumpRole('internee', '/home')}
-      >
-        Attendee
-      </button>
-      <button
-        className={'demo-bar__link' + (isSupervisor ? ' is-active' : '')}
-        onClick={() => jumpRole('supervisor', '/supervisor/roster')}
-      >
-        Organizer
-      </button>
-      <button
-        className={'demo-bar__link' + (isAdmin && !isAuditor ? ' is-active' : '')}
-        onClick={() => jumpRole('programme_admin', '/admin')}
-      >
-        Admin
-      </button>
-      <button
-        className={'demo-bar__link' + (isAuditor ? ' is-active' : '')}
-        onClick={() => jumpRole('auditor', '/admin')}
-      >
-        Auditor
-      </button>
-      <button
-        className={'demo-bar__link' + (isKiosk ? ' is-active' : '')}
-        onClick={() => navigate('/kiosk')}
-      >
-        Kiosk
-      </button>
-      <span className="demo-bar__sep" />
-      <span style={{ color: '#70909a' }}>Time</span>
-      <div className="demo-bar__clock">
-        {[
-          ['early', '07:12'],
-          ['morning', '08:12'],
-          ['evening', '16:42'],
-        ].map(([key, label]) => (
-          <button
-            key={key}
-            className={clock === key ? 'is-active' : ''}
-            onClick={() => setClock(key)}
-            title={key === 'early' ? 'Before the window' : key === 'morning' ? 'Window open' : 'Check-out time'}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <span className="demo-bar__spacer" />
-      <button className="demo-bar__reset" onClick={resetAll} title="Clear demo state">
-        Reset
-      </button>
-    </div>
-  )
+function isPublicPath(path) {
+  return PUBLIC.some((p) => path === p || path.startsWith(p + '/'))
 }
 
 function Screens() {
@@ -128,25 +53,26 @@ function Screens() {
 
   const isInternee = role === 'internee'
   const isSupervisorOnly = role === 'supervisor'
-  const isAuditor = role === 'auditor'
   const isAdminRole = ['campus_admin', 'programme_admin', 'admin', 'auditor'].includes(role)
 
   useEffect(() => {
     if (loading) return
-    if (!authed && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
+    if (!authed && !isPublicPath(path)) {
       navigate('/login')
       return
     }
     if (!authed) return
-    // Strict per-role route isolation — keep each role strictly inside what they can access
-    if (isInternee && (path.startsWith('/supervisor') || path.startsWith('/admin'))) {
-      navigate('/home')
-    } else if (isSupervisorOnly && path.startsWith('/admin')) {
-      navigate('/supervisor/roster')
-    } else if (isAuditor && !path.startsWith('/admin') && !path.startsWith('/supervisor') && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
-      navigate('/admin')
+    // Strict 1-role = 1-portal route isolation
+    if (isPublicPath(path)) return
+    if (isInternee) {
+      if (!INTERNEE_ROUTES.some((p) => path === p || path.startsWith(p + '/'))) navigate('/home')
+    } else if (isSupervisorOnly) {
+      if (!(path === '/supervisor' || path.startsWith('/supervisor/'))) navigate('/supervisor/roster')
+      else if (path === '/supervisor') navigate('/supervisor/roster')
+    } else if (isAdminRole) {
+      if (!(path === '/admin' || path.startsWith('/admin/'))) navigate('/admin')
     }
-  }, [path, authed, loading, isInternee, isSupervisorOnly, isAuditor])
+  }, [path, authed, loading, isInternee, isSupervisorOnly, isAdminRole])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -167,36 +93,39 @@ function Screens() {
 
   if (!authed) return <Login />
 
-  if (path === '/days') return <Days mode="onboarding" />
-  if (path === '/welcome') return <Welcome />
   if (path === '/home' || path === '/') {
-    if (isAuditor) return <AdminDashboard />
+    if (isAdminRole) return <AdminDashboard />
     if (isSupervisorOnly) return <Roster />
     return <Home />
   }
-  if (path === '/scan') {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <Scanner mode="in" />
-      </Suspense>
-    )
-  }
-  if (path === '/scan/out') {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <Scanner mode="out" />
-      </Suspense>
-    )
-  }
-  if (path.startsWith('/result/')) return <Result kind={path.split('/')[2]} />
-  if (path === '/history') return <History />
-  if (path === '/schedule') return <Days mode="schedule" />
-  if (path === '/logbook') return <Logbook />
-  if (path === '/events') return <Events />
-  if (path === '/requests') return <Requests />
-  if (path === '/profile') return <Profile />
 
-  if (!isInternee) {
+  if (isInternee) {
+    if (path === '/days') return <Days mode="onboarding" />
+    if (path === '/welcome') return <Welcome />
+    if (path === '/scan') {
+      return (
+        <Suspense fallback={<RouteFallback />}>
+          <Scanner mode="in" />
+        </Suspense>
+      )
+    }
+    if (path === '/scan/out') {
+      return (
+        <Suspense fallback={<RouteFallback />}>
+          <Scanner mode="out" />
+        </Suspense>
+      )
+    }
+    if (path.startsWith('/result/')) return <Result kind={path.split('/')[2]} />
+    if (path === '/history') return <History />
+    if (path === '/schedule') return <Days mode="schedule" />
+    if (path === '/logbook') return <Logbook />
+    if (path === '/events') return <Events />
+    if (path === '/requests') return <Requests />
+    if (path === '/profile') return <Profile />
+  }
+
+  if (isSupervisorOnly) {
     if (path === '/supervisor/roster') return <Roster />
     if (path === '/supervisor/events') return <EventsManager />
     if (path === '/supervisor/exceptions') return <Exceptions />
@@ -213,13 +142,15 @@ function Screens() {
     return <AdminDashboard />
   }
 
+  const defaultHome = isAdminRole ? '/admin' : isSupervisorOnly ? '/supervisor/roster' : '/home'
+
   return (
     <div className="phone">
       <div className="phone__body empty" style={{ paddingTop: 120 }}>
         <Icon name="alert" size={32} />
         <div className="empty__title">This page doesn't exist</div>
         <div className="empty__body">There is no screen at this address.</div>
-        <button className="btn btn--primary mt-16" onClick={() => navigate('/home')}>
+        <button className="btn btn--primary mt-16" onClick={() => navigate(defaultHome)}>
           Go home
         </button>
       </div>
@@ -231,10 +162,7 @@ export default function App() {
   return (
     <StoreProvider>
       <div className="app" style={{ paddingTop: 0 }}>
-        <DemoBar />
-        <div style={{ paddingTop: 34 }}>
-          <Screens />
-        </div>
+        <Screens />
         <Toast />
       </div>
     </StoreProvider>

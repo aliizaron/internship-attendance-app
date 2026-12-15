@@ -9,17 +9,6 @@ const KIOSK_KEY_STORAGE = 'ias-kiosk-key'
 const TOKEN_REFRESH_MIN_MS = 30000
 const HEARTBEAT_INTERVAL_MS = 30000
 
-const DEMO_STATES = [
-  ['auto', 'Auto'],
-  ['before', 'Before 07:30'],
-  ['open', 'Open'],
-  ['late', 'Late'],
-  ['checkout', 'Check-out'],
-  ['closed', 'Closed'],
-  ['cancelled', 'Holiday'],
-  ['offline', 'Offline'],
-]
-
 const CAMPUSES = [
   { slug: 'lagos-main', name: 'Lagos Main', entrance: 'Main entrance' },
   { slug: 'abuja-annex', name: 'Abuja Annex', entrance: 'North lobby' },
@@ -85,7 +74,6 @@ function resolveLifecycleState(tokenData, now) {
 export function Kiosk() {
   const { now } = useStore()
   const [campus, setCampus] = useState(CAMPUSES[0])
-  const [demoState, setDemoState] = useState('auto')
   const [tick, setTick] = useState(() => Date.now())
   const [tokenData, setTokenData] = useState(null)
   const [fetchedAt, setFetchedAt] = useState(() => Date.now())
@@ -216,17 +204,13 @@ export function Kiosk() {
       }, Math.max(1500, delayMs))
     }
 
-    if (demoState !== 'offline') {
-      fetchToken().then(scheduleNext)
-    } else {
-      setLoadingToken(false)
-    }
+    fetchToken().then(scheduleNext)
 
     return () => {
       active = false
       clearRefreshTimer()
     }
-  }, [campus.slug, kioskKey, demoState, fetchToken, clearRefreshTimer])
+  }, [campus.slug, kioskKey, fetchToken, clearRefreshTimer])
 
   // Send heartbeat every 30s
   useEffect(() => {
@@ -236,7 +220,7 @@ export function Kiosk() {
       const payload = {
         site: campus.slug,
         campus: campus.name,
-        status: demoState === 'offline' || browserOffline || tokenError ? 'offline' : 'online',
+        status: browserOffline || tokenError ? 'offline' : 'online',
       }
       if (kioskKey && api?.request) {
         api
@@ -257,7 +241,7 @@ export function Kiosk() {
       active = false
       clearInterval(hb)
     }
-  }, [campus.slug, campus.name, demoState, browserOffline, tokenError, kioskKey])
+  }, [campus.slug, campus.name, browserOffline, tokenError, kioskKey])
 
   // Screen Wake Lock
   useEffect(() => {
@@ -336,13 +320,11 @@ export function Kiosk() {
   const expiryMs = parseExpiryMs(tokenData, fetchedAt)
   const remaining = expiryMs ? Math.max(0, Math.ceil((expiryMs - tick) / 1000)) : 0
 
-  const serverLifecycle = resolveLifecycleState(tokenData, now)
-  const activeState = demoState === 'auto' ? serverLifecycle : demoState
+  const activeState = resolveLifecycleState(tokenData, now)
   const isQrSession = activeState === 'open' || activeState === 'late' || activeState === 'checkout'
 
   const tokenExpired = Boolean(tokenData && remaining <= 0)
   const displayOffline =
-    activeState === 'offline' ||
     browserOffline ||
     Boolean(tokenError) ||
     tokenData?.status === 'offline' ||
@@ -357,10 +339,16 @@ export function Kiosk() {
     month: 'long',
   })
 
+  const openTime = tokenData?.window?.open || '07:30'
+  const closeTime = tokenData?.window?.close || '09:30'
+  const lateAfterTime = tokenData?.window?.lateAfter || '08:15'
+  const checkoutStart = tokenData?.window?.checkout || '16:00'
+  const checkoutEnd = tokenData?.window?.checkoutClose || '17:00'
+
   const chipLabel = displayOffline
     ? 'Offline'
     : activeState === 'before'
-      ? 'Opens 07:30'
+      ? `Opens ${openTime}`
       : activeState === 'open'
         ? 'Check-in open'
         : activeState === 'late'
@@ -372,12 +360,6 @@ export function Kiosk() {
               : 'Closed'
 
   const chipIsOff = displayOffline || activeState === 'closed' || activeState === 'cancelled' || activeState === 'before'
-
-  const openTime = tokenData?.window?.open || '07:30'
-  const closeTime = tokenData?.window?.close || '09:30'
-  const lateAfterTime = tokenData?.window?.lateAfter || '08:15'
-  const checkoutStart = tokenData?.window?.checkout || '16:00'
-  const checkoutEnd = tokenData?.window?.checkoutClose || '17:00'
 
   const saveKeySubmit = (e) => {
     e?.preventDefault()
@@ -505,6 +487,25 @@ export function Kiosk() {
             <span className="kdot" />
             {chipLabel}
           </span>
+
+          <a
+            href="#/login"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              height: 32,
+              padding: '0 12px',
+              borderRadius: 999,
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.14)',
+              color: '#cfdde1',
+              fontSize: 12,
+              textDecoration: 'none',
+            }}
+          >
+            Sign in
+          </a>
         </div>
       </div>
 
@@ -524,10 +525,7 @@ export function Kiosk() {
                 <button
                   type="button"
                   className="btn btn--secondary"
-                  onClick={() => {
-                    if (demoState === 'offline') setDemoState('auto')
-                    fetchToken()
-                  }}
+                  onClick={() => fetchToken()}
                 >
                   <Icon name="refresh" size={16} />
                   Reconnect
@@ -607,10 +605,10 @@ export function Kiosk() {
                   )}
                   <div className="qr-card__caption">
                     {activeState === 'checkout'
-                      ? 'Scan to sign out · Check-out window (16:00–17:00)'
+                      ? `Scan to sign out · Check-out window (${checkoutStart}–${checkoutEnd}) · Rotates in ${remaining}s`
                       : activeState === 'late'
-                        ? `Late check-in window · Closes ${closeTime}`
-                        : `Scan to sign in · On time until ${lateAfterTime}`}
+                        ? `Late check-in window · Closes ${closeTime} · Rotates in ${remaining}s`
+                        : `Scan to sign in · On time until ${lateAfterTime} · Rotates in ${remaining}s`}
                   </div>
                 </>
               ) : (
@@ -701,32 +699,6 @@ export function Kiosk() {
         </div>
       )}
 
-      <div className="kiosk-controls" role="group" aria-label="Demo: kiosk state">
-        {DEMO_STATES.map(([value, label]) => (
-          <button
-            key={value}
-            className={demoState === value ? 'is-active' : ''}
-            onClick={() => setDemoState(value)}
-          >
-            {label}
-          </button>
-        ))}
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '0 10px',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 10,
-            color: '#9fb6bd',
-          }}
-        >
-          <Icon name="refresh" size={12} />
-          {hasValidQr ? `${remaining}s` : '—'}
-        </span>
-      </div>
-
       {keyModalOpen && (
         <Sheet
           title="Kiosk account"
@@ -756,7 +728,8 @@ export function Kiosk() {
           <form className="stack stack-16" onSubmit={saveKeySubmit}>
             <p className="body muted">
               Enter the campus display key (<span className="mono">X-Kiosk-Key</span>) if this
-              terminal is locked to a kiosk service account. Leave blank for standard demo mode.
+              terminal is locked to a kiosk service account. Leave blank if no terminal key is
+              required for this site.
             </p>
             <Field label="Kiosk display key" id="kiosk-key-input">
               <input

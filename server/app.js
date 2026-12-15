@@ -29,7 +29,6 @@ import {
   normalizeGeofenceConfig,
   normalizeRole,
   pad2,
-  resetDatabase,
   resolveCampus,
   sanitizeUser,
   timeStr,
@@ -43,10 +42,11 @@ import {
   createOtpChallenge,
   extractBearerToken,
   getGoogleClientId,
-  isDemoMode,
+  isSmtpConfigured,
   isValidEmail,
   normalizeEmail,
   recordOtpAttempt,
+  sendOtpEmail,
   signJwt,
   verifyGoogleIdToken,
   verifyJwt,
@@ -71,11 +71,6 @@ import {
   exportSubjectData,
 } from './reports.js'
 
-const CLOCK_PRESETS = {
-  early: '07:12',
-  morning: '08:12',
-  evening: '16:42',
-}
 const MONTHS = {
   jan: 0,
   feb: 1,
@@ -89,21 +84,6 @@ const MONTHS = {
   oct: 9,
   nov: 10,
   dec: 11,
-}
-
-function resolveClockTime(clockOverride, now = new Date()) {
-  if (clockOverride && CLOCK_PRESETS[clockOverride]) {
-    const hhmm = CLOCK_PRESETS[clockOverride]
-    return { hhmm, min: minutesOf(hhmm) }
-  }
-  if (typeof clockOverride === 'string' && /^\d{2}:\d{2}$/.test(clockOverride)) {
-    const min = minutesOf(clockOverride)
-    if (min != null && min >= 0 && min < 24 * 60) {
-      return { hhmm: clockOverride, min }
-    }
-  }
-  const hhmm = timeStr(now.getHours(), now.getMinutes())
-  return { hhmm, min: minutesOf(hhmm) }
 }
 
 function parseUserDateToISO(input, now = new Date()) {
@@ -207,8 +187,20 @@ function provisionUser(
   const todayISO = isoDate(new Date())
   const nowISO = new Date().toISOString()
   const userId = `u-${crypto.randomBytes(4).toString('hex')}`
-  const rosterId = resolvedRole === 'internee' ? `p${db.roster.length}` : null
+  let rosterId = null
+  if (resolvedRole === 'internee') {
+    let idx = db.roster.length
+    while (db.roster.some((r) => r.id === `p${idx}`)) idx++
+    rosterId = `p${idx}`
+  }
   const initials = initialsOf(displayName)
+  const resolvedCohortId =
+    cohortId ||
+    (resolvedRole === 'internee'
+      ? db.cohorts?.find((c) => c.campusId === campusObj?.slug)?.id ||
+        db.cohorts?.[0]?.id ||
+        'cohort-2026-q4'
+      : null)
   const defaultDays =
     Array.isArray(days) && days.length >= 2
       ? days
@@ -231,7 +223,7 @@ function provisionUser(
     studentRef:
       studentRef ||
       (resolvedRole === 'internee' ? `IAS-2026-${String(db.users.length + 1).padStart(4, '0')}` : null),
-    cohortId: cohortId || (resolvedRole === 'internee' ? db.cohorts?.[0]?.id || 'cohort-2026-q4' : null),
+    cohortId: resolvedCohortId,
     device: bindDefaultDevice ? 'Web / Mobile Device' : null,
     deviceId: bindDefaultDevice ? `dev-${userId}` : null,
     deviceApproved: bindDefaultDevice,
@@ -308,6 +300,25 @@ function provisionUser(
   return { user, created: true }
 }
 
+function bindUserDevice(db, user, deviceId, deviceLabel) {
+  const cleanId = deviceId != null ? String(deviceId).trim() : ''
+  const cleanLabel = deviceLabel != null ? String(deviceLabel).trim() : ''
+  if (!cleanId && !cleanLabel) return false
+
+  user.deviceId = cleanId || user.deviceId || `dev-${user.id}`
+  user.device = cleanLabel || user.device || 'Web / Mobile Device'
+  user.deviceApproved = true
+  user.deviceApprovedAt = isoDate(new Date())
+  user.deviceRemovalRequested = false
+
+  const rosterRow = findRosterRowForUser(db, user)
+  if (rosterRow) {
+    rosterRow.device = user.device
+    rosterRow.deviceApproved = true
+  }
+  return true
+}
+
 function buildDeviceView(user) {
   return {
     name: user.device || (user.deviceId ? 'Approved handset' : 'No bound device'),
@@ -368,9 +379,7 @@ function requireAuth(req, res, next) {
 
   // Enforce strict read-only (GET only) for auditor across all mutations
   if (normalizeRole(user.role) === 'auditor' && req.method !== 'GET' && req.method !== 'HEAD') {
-    const isLogout = req.path === '/api/auth/logout'
-    const isDemoRoleSwitch = isDemoMode() && req.path === '/api/auth/switch-role'
-    if (!isLogout && !isDemoRoleSwitch) {
+    if (req.path !== '/api/auth/logout') {
       return res.status(403).json({ error: 'Auditor role is strictly read-only.' })
     }
   }
@@ -776,8 +785,9 @@ export function createApp() {
     res.json({
       ok: true,
       service: 'ias-backend',
+      environment: process.env.NODE_ENV || 'development',
       timestamp: new Date().toISOString(),
-      demoMode: isDemoMode(),
+      demoMode: false,
       privacyNoticeVersion: db.systemConfig?.privacyNoticeVersion || 'v1.0',
       storage: IS_VERCEL ? '/tmp/ias-db.json' : getDbPath(),
     })
@@ -785,9 +795,14 @@ export function createApp() {
 
   app.get('/api/auth/config', (_req, res) => {
     const db = loadDb()
+    const googleClientId = getGoogleClientId()
     res.json({
-      googleClientId: getGoogleClientId(),
-      demoMode: isDemoMode(),
+      googleClientId,
+      googleEnabled: Boolean(googleClientId),
+      googleEmailFallback: !process.env.GOOGLE_CLIENT_ID,
+      registrationEnabled: true,
+      selfRegistrationRoles: ['internee', 'supervisor'],
+      demoMode: false,
       roles: VALID_ROLES,
       privacyNoticeVersion: db.systemConfig?.privacyNoticeVersion || 'v1.0',
     })
@@ -795,8 +810,109 @@ export function createApp() {
 
   /* ---------------- Authentication ---------------- */
 
+  app.post('/api/auth/register', async (req, res) => {
+    const {
+      name,
+      email,
+      phone = null,
+      campus = null,
+      campusId = null,
+      role = 'internee',
+      programme = null,
+      deviceId = null,
+      deviceLabel = null,
+    } = req.body || {}
+
+    const cleanName = typeof name === 'string' ? name.trim() : ''
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Full name is required.' })
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' })
+    }
+
+    const rawRole =
+      role == null || String(role).trim() === ''
+        ? 'internee'
+        : String(role).trim().toLowerCase()
+    if (rawRole !== 'internee' && rawRole !== 'supervisor') {
+      const isPrivileged = ['programme_admin', 'admin', 'campus_admin', 'auditor', 'kiosk'].includes(
+        rawRole,
+      )
+      return res.status(isPrivileged ? 403 : 400).json({
+        error: isPrivileged
+          ? 'Self-registration cannot assign administrative or privileged roles.'
+          : "Role must be 'internee' or 'supervisor'.",
+      })
+    }
+
+    const normalizedEmail = normalizeEmail(email)
+    const campusRef =
+      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Lagos Main'
+    const cleanPhone = phone != null && String(phone).trim() ? String(phone).trim() : null
+    const cleanProgramme =
+      programme != null && String(programme).trim()
+        ? String(programme).trim()
+        : 'Data & Analytics'
+
+    const result = await withDb((db) => {
+      const existing = db.users.find((u) => normalizeEmail(u.email) === normalizedEmail)
+      if (existing) {
+        return {
+          errorStatus: 409,
+          error: 'An account with this email already exists. Sign in instead.',
+        }
+      }
+
+      const { user } = provisionUser(db, {
+        email: normalizedEmail,
+        name: cleanName,
+        role: rawRole,
+        campusName: campusRef,
+        programme: cleanProgramme,
+        phone: cleanPhone,
+      })
+
+      bindUserDevice(db, user, deviceId, deviceLabel)
+      const nowISO = new Date().toISOString()
+      user.createdAt = nowISO
+      user.lastLoginAt = nowISO
+
+      appendAuditLog(db, {
+        actorId: user.id,
+        actorName: user.name,
+        actorEmail: user.email,
+        actorRole: user.role,
+        campusId: user.campusId,
+        action: 'auth.registered',
+        category: 'Auth',
+        targetType: 'user',
+        targetId: user.id,
+        target: user.email,
+        summary: `${user.email} registered as ${user.role}`,
+        details: {
+          userId: user.id,
+          role: user.role,
+          campusId: user.campusId,
+          programme: user.programme,
+          deviceBound: Boolean(user.deviceId),
+        },
+      })
+
+      return { user }
+    })
+
+    if (result.error) {
+      return res.status(result.errorStatus || 400).json({ error: result.error })
+    }
+
+    const token = signJwt(result.user)
+    setAuthCookie(res, token)
+    res.status(201).json({ token, user: sanitizeUser(result.user) })
+  })
+
   app.post('/api/auth/google', async (req, res) => {
-    const { credential, email, name, role } = req.body || {}
+    const { credential, email, name, role, deviceId, deviceLabel } = req.body || {}
     let profile
 
     if (credential) {
@@ -805,20 +921,21 @@ export function createApp() {
       } catch (err) {
         return res.status(401).json({ error: err.message || 'Invalid Google credential' })
       }
-    } else if (email && isDemoMode()) {
+    } else if (email && !process.env.GOOGLE_CLIENT_ID) {
       if (!isValidEmail(email)) {
         return res.status(400).json({ error: 'Enter a valid email address.' })
       }
+      const requestedRole = role ? String(role).trim().toLowerCase() : 'internee'
       profile = {
         email: normalizeEmail(email),
         name: name ? String(name).trim() : null,
-        role: VALID_ROLES.includes(role) ? role : 'internee',
+        role: requestedRole === 'supervisor' ? 'supervisor' : 'internee',
       }
     } else {
       return res.status(400).json({
-        error: isDemoMode()
-          ? 'Provide a Google credential or email address.'
-          : 'Google credential is required.',
+        error: !process.env.GOOGLE_CLIENT_ID
+          ? 'Provide a Google ID token credential or verified email address.'
+          : 'Google ID token credential is required.',
       })
     }
 
@@ -839,6 +956,9 @@ export function createApp() {
       if (profile.name && !existing) {
         user.name = profile.name
         user.firstName = profile.name.split(/\s+/)[0] || user.firstName
+      }
+      if (created) {
+        bindUserDevice(db, user, deviceId, deviceLabel)
       }
       user.emailVerified = true
       user.lastLoginAt = new Date().toISOString()
@@ -911,16 +1031,31 @@ export function createApp() {
       })
     }
 
-    res.json({
+    const smtpConfigured = isSmtpConfigured()
+    const isProduction = process.env.NODE_ENV === 'production'
+    if (smtpConfigured) {
+      await sendOtpEmail({
+        email: outcome.ch.email,
+        code: outcome.ch.code,
+        ttlSeconds: outcome.ch.ttlSeconds,
+      })
+    }
+
+    const payload = {
       ok: true,
       email: outcome.ch.email,
-      demoCode: isDemoMode() ? outcome.ch.code : undefined,
       expiresIn: outcome.ch.ttlSeconds,
-    })
+      delivery: smtpConfigured ? 'smtp' : 'local',
+    }
+    if (!isProduction && !smtpConfigured) {
+      payload.verificationCode = outcome.ch.code
+    }
+
+    res.json(payload)
   })
 
   app.post('/api/auth/otp/verify', async (req, res) => {
-    const { email, code, name } = req.body || {}
+    const { email, code, name, deviceId, deviceLabel } = req.body || {}
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: 'Enter a valid email address.' })
     }
@@ -929,7 +1064,7 @@ export function createApp() {
     }
 
     const result = await withDb((db) => {
-      const verification = verifyOtpChallenge(db, email, code, { demoMode: isDemoMode() })
+      const verification = verifyOtpChallenge(db, email, code)
       if (!verification.ok) {
         appendAuditLog(db, {
           actorId: 'anonymous',
@@ -954,6 +1089,9 @@ export function createApp() {
         ? { user: existing, created: false }
         : provisionUser(db, { email: verification.email, name, role: 'internee' })
 
+      if (created) {
+        bindUserDevice(db, user, deviceId, deviceLabel)
+      }
       user.emailVerified = true
       user.lastLoginAt = new Date().toISOString()
 
@@ -966,7 +1104,7 @@ export function createApp() {
         category: 'Auth',
         targetType: 'user',
         targetId: user.id,
-        summary: `${user.email} verified email OTP${verification.usedDemoCode ? ' (demo code)' : ''}`,
+        summary: `${user.email} verified email OTP`,
       })
 
       return { verification, user }
@@ -1020,41 +1158,6 @@ export function createApp() {
     res.json({ ok: true })
   })
 
-  app.post('/api/auth/switch-role', requireAuth, async (req, res) => {
-    if (!isDemoMode() && process.env.ALLOW_DEMO_ROLE_SWITCH !== 'true') {
-      return res.status(403).json({ error: 'Role switching is only available in demo mode' })
-    }
-    const { role } = req.body || {}
-    if (!VALID_ROLES.includes(role)) {
-      return res.status(400).json({ error: `Role must be one of: ${VALID_ROLES.join(', ')}` })
-    }
-
-    const updatedUser = await withDb((db) => {
-      const user = db.users.find((u) => u.id === req.user.id)
-      const prevRole = user.role
-      user.role = role
-      appendAuditLog(db, {
-        actorId: user.id,
-        actorName: user.name,
-        actorEmail: user.email,
-        actorRole: role,
-        campusId: user.campusId,
-        action: 'auth.switch_role',
-        category: 'Auth',
-        targetType: 'user',
-        targetId: user.id,
-        target: user.email,
-        summary: `Demo role switched from ${prevRole} to ${role}`,
-        details: `Demo role switched from ${prevRole} to ${role}`,
-      })
-      return user
-    })
-
-    const token = signJwt(updatedUser)
-    setAuthCookie(res, token)
-    res.json({ user: sanitizeUser(updatedUser), token })
-  })
-
   /* ---------------- Kiosk Authentication & Endpoints ---------------- */
 
   async function authenticateKioskOrUser(req, res, next) {
@@ -1084,28 +1187,27 @@ export function createApp() {
       if (!user) {
         return res.status(401).json({ error: 'Session user no longer exists' })
       }
+      if (user.status === 'disabled' || user.status === 'suspended') {
+        return res.status(403).json({ error: 'Account is disabled' })
+      }
       const norm = normalizeRole(user.role)
-      if (['kiosk', 'supervisor', 'campus_admin', 'programme_admin', 'auditor'].includes(norm) || isDemoMode()) {
+      if (['kiosk', 'supervisor', 'campus_admin', 'programme_admin', 'auditor'].includes(norm)) {
         req.user = user
         return next()
       }
       return res.status(403).json({ error: 'Not authorized to access kiosk endpoint' })
     }
 
-    if (isDemoMode()) {
-      return next()
-    }
     return res.status(401).json({ error: 'X-Kiosk-Key or authentication required' })
   }
 
   app.get('/api/kiosk/token', authenticateKioskOrUser, async (req, res) => {
     const site = String(req.query.site || req.kioskAuth?.campusSlug || req.user?.campusId || 'lagos-main')
-    const clockOverride = req.query.clockOverride ? String(req.query.clockOverride) : null
     const forceNew = req.query.forceNew === 'true'
     const host = req.get('host') || 'attendance.ias.example'
 
     const data = await withDb((db) =>
-      buildKioskToken(db, site, { clockOverride, host, forceNew }),
+      buildKioskToken(db, site, { host, forceNew }),
     )
     if (!data) {
       return res.status(404).json({ error: `Unknown kiosk site: ${site}` })
@@ -1171,8 +1273,6 @@ export function createApp() {
       mode = 'in',
       deviceId = null,
       deviceLabel = null,
-      clockOverride = null,
-      simulate = null,
       offlineQueued = false,
       clientTime = null,
       coords = null,
@@ -1199,8 +1299,8 @@ export function createApp() {
         }
       }
 
-      // 2. Rate limit (10 attempts/hr per user, bypassed in demo simulate mode)
-      const rate = checkAndRecordScanRateLimit(db, user.id, nowMs, { bypass: Boolean(simulate) })
+      // 2. Rate limit (10 attempts/hr per user)
+      const rate = checkAndRecordScanRateLimit(db, user.id, nowMs)
       if (!rate.allowed) {
         const body = { ok: false, outcome: 'rate_limited', error: rate.error }
         storeIdempotentResponse(db, user.id, 'scan', idempotencyKey, 429, body)
@@ -1209,86 +1309,6 @@ export function createApp() {
 
       const rosterRow = findRosterRowForUser(db, user)
       const today = ensureUserToday(db, user, todayISO)
-
-      if (simulate) {
-        if (simulate === 'queued') {
-          if (!Array.isArray(db.offlineQueue)) db.offlineQueue = []
-          const entry = {
-            id: `oq-${crypto.randomBytes(4).toString('hex')}`,
-            userId: user.id,
-            personId: user.rosterId || null,
-            mode,
-            qrPayload: qrPayload || null,
-            backupCode: backupCode || null,
-            deviceId: deviceId || user.deviceId || null,
-            campus: user.campus,
-            status: 'queued',
-            simulated: true,
-            createdAt: now.toISOString(),
-          }
-          db.offlineQueue.push(entry)
-          appendAuditLog(db, {
-            actorId: user.id,
-            actorEmail: user.email,
-            actorRole: user.role,
-            campusId: user.campusId,
-            action: 'attendance.scan_queued',
-            category: 'Attendance',
-            targetType: 'offline_queue',
-            targetId: entry.id,
-            summary: `Offline ${mode} scan queued for ${user.email}`,
-          })
-          const body = { ok: true, outcome: 'queued', queued: true, entry }
-          storeIdempotentResponse(db, user.id, 'scan', idempotencyKey, 202, body)
-          return { status: 202, body }
-        }
-
-        const simMap = {
-          expired: {
-            status: 400,
-            body: { ok: false, outcome: 'expired', error: 'That code has changed. Scan the current one.' },
-          },
-          already: {
-            status: 409,
-            body: { ok: false, outcome: 'already', error: "You're already checked in.", today },
-          },
-          closed: {
-            status: 400,
-            body: {
-              ok: false,
-              outcome: 'closed',
-              error: mode === 'out' ? 'Check-out opens at 16:00.' : 'Check-in is closed (07:30–09:30).',
-            },
-          },
-          device: {
-            status: 403,
-            body: { ok: false, outcome: 'device', error: "This device isn't approved." },
-          },
-          invalid: {
-            status: 400,
-            body: { ok: false, outcome: 'invalid', error: "That isn't an attendance code." },
-          },
-        }
-        const matched = simMap[simulate]
-        if (!matched) {
-          return {
-            status: 400,
-            body: { ok: false, outcome: 'invalid', error: `Unsupported simulation type: ${simulate}` },
-          }
-        }
-        appendAuditLog(db, {
-          actorId: user.id,
-          actorEmail: user.email,
-          actorRole: user.role,
-          campusId: user.campusId,
-          action: `attendance.scan_simulated_${simulate}`,
-          category: 'Attendance',
-          targetType: 'user',
-          targetId: user.id,
-          summary: `Simulated ${simulate} scan outcome for ${user.email}`,
-        })
-        return matched
-      }
 
       // 3. Token signature + expiry
       if (!qrPayload && !backupCode) {
@@ -1369,10 +1389,10 @@ export function createApp() {
         return { status: 403, body }
       }
 
-      // Resolve event date & time (clientTime for offlineQueued, clockOverride for presets/tests, or server now)
-      let eventDateISO = todayISO
-      let atTime
-      let nowMin
+      // Always use authoritative server time (clockOverride / simulate are ignored)
+      const eventDateISO = todayISO
+      const atTime = timeStr(now.getHours(), now.getMinutes())
+      const nowMin = now.getHours() * 60 + now.getMinutes()
       let clockDrift = false
 
       if (clientTime) {
@@ -1381,18 +1401,7 @@ export function createApp() {
           if (Math.abs(parsedClient.getTime() - nowMs) > 5 * 60 * 1000) {
             clockDrift = true
           }
-          if (isOfflineDelayed || offlineQueued) {
-            eventDateISO = isoDate(parsedClient)
-            atTime = timeStr(parsedClient.getHours(), parsedClient.getMinutes())
-            nowMin = parsedClient.getHours() * 60 + parsedClient.getMinutes()
-          }
         }
-      }
-
-      if (clockOverride || !atTime) {
-        const resolved = resolveClockTime(clockOverride, now)
-        atTime = resolved.hhmm
-        nowMin = resolved.min
       }
 
       const siteSlug = tokenCampus?.slug || userCampus?.slug || 'lagos-main'
@@ -1409,7 +1418,7 @@ export function createApp() {
         return { status: 400, body }
       }
 
-      if ((session.status === 'Closed' || session.state === 'Closed') && !clockOverride && !isOfflineDelayed) {
+      if ((session.status === 'Closed' || session.state === 'Closed') && !isOfflineDelayed) {
         const body = { ok: false, outcome: 'closed', error: "Today's session is closed." }
         storeIdempotentResponse(db, user.id, 'scan', idempotencyKey, 400, body)
         return { status: 400, body }
@@ -1420,7 +1429,7 @@ export function createApp() {
       const checkoutMin = minutesOf(cfg.checkoutOpen)
       const lateAfterMin = minutesOf(cfg.lateAfter)
 
-      const manualOpenBypass = Boolean(session.manualOpen && !clockOverride)
+      const manualOpenBypass = Boolean(session.manualOpen)
 
       if (mode === 'in' && !manualOpenBypass && !isOfflineDelayed && (nowMin < openMin || nowMin > closeMin)) {
         const body = {
@@ -1437,7 +1446,7 @@ export function createApp() {
 
       if (
         mode === 'out' &&
-        !(session.manualOpen && session.manualState === 'Check-out' && !clockOverride) &&
+        !(session.manualOpen && session.manualState === 'Check-out') &&
         !isOfflineDelayed &&
         nowMin < checkoutMin
       ) {
@@ -5665,13 +5674,6 @@ export function createApp() {
     requireRole('programme_admin', 'admin'),
     handleRecordDrill,
   )
-
-  /* ---------------- Demo Reset ---------------- */
-
-  app.post('/api/demo/reset', async (_req, res) => {
-    await resetDatabase()
-    res.json({ ok: true, resetAt: new Date().toISOString() })
-  })
 
   /* ---------------- Next-Gen Modular Routes ---------------- */
 

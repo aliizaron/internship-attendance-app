@@ -9,37 +9,11 @@ import { t } from '../../lib/i18n.js'
 const GIS_SCRIPT_ID = 'google-identity-services'
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 
-const GOOGLE_PRESETS = [
-  {
-    label: 'Internee',
-    name: 'Adaeze Okafor',
-    email: 'adaeze@example.com',
-    role: 'internee',
-  },
-  {
-    label: 'Supervisor',
-    name: 'Dr. Chinedu Eze',
-    email: 'supervisor@ias.edu',
-    role: 'supervisor',
-  },
-  {
-    label: 'Campus Admin',
-    name: 'Kemi Adeola',
-    email: 'campus.admin@ias.edu',
-    role: 'campus_admin',
-  },
-  {
-    label: 'Programme Admin',
-    name: 'Programme Admin',
-    email: 'admin@ias.edu',
-    role: 'programme_admin',
-  },
-  {
-    label: 'Auditor',
-    name: 'Compliance Auditor',
-    email: 'auditor@ias.edu',
-    role: 'auditor',
-  },
+const CAMPUS_OPTIONS = ['Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+
+const ACCOUNT_TYPES = [
+  { value: 'internee', label: 'Attendee / Internee' },
+  { value: 'supervisor', label: 'Event Organizer / Supervisor' },
 ]
 
 const ADMIN_LANDING_ROLES = new Set(['admin', 'programme_admin', 'campus_admin', 'auditor'])
@@ -104,7 +78,10 @@ function loadGisScript() {
 }
 
 export function Login() {
-  const { requestOtp, loginWithGoogle, authConfig, onboarded, showToast } = useStore()
+  const { requestOtp, loginWithGoogle, register, authConfig, onboarded, showToast } = useStore()
+  const [mode, setMode] = useState('signin')
+
+  // Sign In state
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -113,12 +90,20 @@ export function Login() {
   const [gisReady, setGisReady] = useState(false)
   const gisBtnRef = useRef(null)
 
-  const demoMode = Boolean(authConfig?.demoMode)
+  // Create Account state
+  const [regName, setRegName] = useState('')
+  const [regEmail, setRegEmail] = useState('')
+  const [regPhone, setRegPhone] = useState('')
+  const [regCampus, setRegCampus] = useState(CAMPUS_OPTIONS[0])
+  const [regRole, setRegRole] = useState('internee')
+  const [regError, setRegError] = useState('')
+  const [regBusy, setRegBusy] = useState(false)
+
   const googleClientId =
     authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
   useEffect(() => {
-    if (!googleClientId) return
+    if (mode !== 'signin' || !googleClientId) return
     let cancelled = false
 
     loadGisScript()
@@ -169,26 +154,28 @@ export function Login() {
     return () => {
       cancelled = true
     }
-  }, [googleClientId, loginWithGoogle, onboarded, showToast])
+  }, [mode, googleClientId, loginWithGoogle, onboarded, showToast])
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode)
+    setError('')
+    setRegError('')
+  }
 
   const handleGoogleClick = () => {
     setError('')
     if (googleClientId && gisReady && window.google?.accounts?.id) {
       window.google.accounts.id.prompt((notification) => {
-        if ((notification.isNotDisplayed() || notification.isSkippedMoment()) && demoMode) {
+        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
           setGoogleModalOpen(true)
         }
       })
       return
     }
-    if (demoMode) {
-      setGoogleModalOpen(true)
-    } else {
-      setError('Google sign-in is not configured on this server. Use email verification instead.')
-    }
+    setGoogleModalOpen(true)
   }
 
-  const submit = async (e) => {
+  const submitSignIn = async (e) => {
     e.preventDefault()
     const trimmed = email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
@@ -207,21 +194,85 @@ export function Login() {
     }
   }
 
-  const showGoogleButton = Boolean(googleClientId) || demoMode
+  const submitRegister = async (e) => {
+    e.preventDefault()
+    const trimmedName = regName.trim()
+    const trimmedEmail = regEmail.trim().toLowerCase()
+    const trimmedPhone = regPhone.trim()
+
+    if (trimmedName.length < 2) {
+      setRegError('Enter your full name.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setRegError(t('auth.invalidEmail'))
+      return
+    }
+
+    setRegError('')
+    setRegBusy(true)
+    try {
+      const { deviceId, deviceLabel } = getDeviceInfo()
+      const res = await register({
+        name: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone || undefined,
+        campus: regCampus,
+        role: regRole,
+        deviceId,
+        deviceLabel,
+      })
+      showToast(
+        t('auth.signedInAs', {
+          name: res?.user?.name || trimmedName,
+        }),
+      )
+      navigate(landingRoute(res, false))
+    } catch (err) {
+      setRegError(err.message || 'Could not create your account. Please try again.')
+    } finally {
+      setRegBusy(false)
+    }
+  }
 
   return (
     <div className="auth">
       <Logo />
       <div className="auth__main">
-        <div className="stack stack-12">
-          <h1 className="display-m">{t('auth.loginTitle')}</h1>
-          <p className="body-lg muted" style={{ maxWidth: 320 }}>
-            {t('auth.loginSubtitle')}
-          </p>
+        <div
+          className="segmented segmented--block"
+          role="tablist"
+          aria-label="Authentication mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'signin'}
+            className={mode === 'signin' ? 'is-active' : ''}
+            onClick={() => switchMode('signin')}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'is-active' : ''}
+            onClick={() => switchMode('register')}
+          >
+            Create Account
+          </button>
         </div>
 
-        {showGoogleButton && (
+        {mode === 'signin' ? (
           <>
+            <div className="stack stack-12">
+              <h1 className="display-m">Sign in</h1>
+              <p className="body-lg muted" style={{ maxWidth: 340 }}>
+                {t('auth.loginSubtitle')}
+              </p>
+            </div>
+
             <div className="stack stack-12">
               {googleClientId ? <div ref={gisBtnRef} style={{ minHeight: 44 }} /> : null}
 
@@ -254,44 +305,158 @@ export function Login() {
               <span className="caption muted">{t('auth.orContinueWithEmail')}</span>
               <span className="divider grow" />
             </div>
+
+            <form className="stack stack-16" onSubmit={submitSignIn}>
+              <Field label={t('auth.emailLabel')} id="email" error={error}>
+                <input
+                  id="email"
+                  className="input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck="false"
+                  placeholder="you@organization.com"
+                  value={email}
+                  aria-invalid={error ? 'true' : undefined}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    setError('')
+                  }}
+                />
+              </Field>
+              <Button type="submit" block loading={busy}>
+                {t('auth.continueWithEmail')}
+              </Button>
+              <p className="caption muted center">{t('auth.otpHint')}</p>
+            </form>
+          </>
+        ) : (
+          <>
+            <div className="stack stack-12">
+              <h1 className="display-m">Create account</h1>
+              <p className="body-lg muted" style={{ maxWidth: 340 }}>
+                Register to check in, track attendance, or manage campus events.
+              </p>
+            </div>
+
+            <form className="stack stack-16" onSubmit={submitRegister}>
+              <Field label="Full Name" id="reg-name">
+                <input
+                  id="reg-name"
+                  className="input"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="Your full name"
+                  value={regName}
+                  required
+                  onChange={(e) => {
+                    setRegName(e.target.value)
+                    setRegError('')
+                  }}
+                />
+              </Field>
+
+              <Field label="Email Address" id="reg-email">
+                <input
+                  id="reg-email"
+                  className="input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck="false"
+                  placeholder="you@organization.com"
+                  value={regEmail}
+                  required
+                  onChange={(e) => {
+                    setRegEmail(e.target.value)
+                    setRegError('')
+                  }}
+                />
+              </Field>
+
+              <Field label="Phone Number (optional)" id="reg-phone">
+                <input
+                  id="reg-phone"
+                  className="input"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="+234 800 000 0000"
+                  value={regPhone}
+                  onChange={(e) => {
+                    setRegPhone(e.target.value)
+                    setRegError('')
+                  }}
+                />
+              </Field>
+
+              <Field label="Campus / Organization" id="reg-campus">
+                <select
+                  id="reg-campus"
+                  className="input"
+                  value={regCampus}
+                  onChange={(e) => setRegCampus(e.target.value)}
+                >
+                  {CAMPUS_OPTIONS.map((campus) => (
+                    <option key={campus} value={campus}>
+                      {campus}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <div className="field">
+                <span className="field__label">Account Type</span>
+                <div className="segmented segmented--block" role="radiogroup" aria-label="Account Type">
+                  {ACCOUNT_TYPES.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={regRole === opt.value}
+                      className={regRole === opt.value ? 'is-active' : ''}
+                      onClick={() => setRegRole(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {regError && (
+                <div className="inline-note inline-note--error">
+                  <Icon name="alert" size={16} />
+                  <span>{regError}</span>
+                </div>
+              )}
+
+              <Button type="submit" block loading={regBusy}>
+                Create Account
+              </Button>
+            </form>
           </>
         )}
-
-        <form className="stack stack-16" onSubmit={submit}>
-          <Field label={t('auth.emailLabel')} id="email" error={error}>
-            <input
-              id="email"
-              className="input"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck="false"
-              placeholder={t('auth.emailPlaceholder')}
-              value={email}
-              aria-invalid={error ? 'true' : undefined}
-              onChange={(e) => {
-                setEmail(e.target.value)
-                setError('')
-              }}
-            />
-          </Field>
-          <Button type="submit" block loading={busy}>
-            {t('auth.continueWithEmail')}
-          </Button>
-          <p className="caption muted center">{t('auth.otpHint')}</p>
-        </form>
       </div>
 
-      <div className="auth__foot">
+      <div className="auth__foot stack stack-8" style={{ alignItems: 'center' }}>
+        <div className="row row-8 caption muted" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <a href="#/verify-cert" className="text-btn">
+            Verify a Certificate
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="#/kiosk" className="text-btn">
+            Kiosk Display
+          </a>
+        </div>
         <span className="caption muted">
           {t('auth.troublePrefix')} <span className="strong">{t('auth.troubleAction')}</span>
         </span>
       </div>
 
-      {demoMode && googleModalOpen && (
+      {googleModalOpen && (
         <GoogleEmailModal
-          googleClientId={googleClientId}
           onClose={() => setGoogleModalOpen(false)}
           onSignedIn={(res) => {
             setGoogleModalOpen(false)
@@ -308,20 +473,12 @@ export function Login() {
   )
 }
 
-function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
+function GoogleEmailModal({ onClose, onSignedIn }) {
   const { loginWithGoogle } = useStore()
   const [gEmail, setGEmail] = useState('')
   const [gName, setGName] = useState('')
-  const [gRole, setGRole] = useState('internee')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-
-  const pickPreset = (preset) => {
-    setGEmail(preset.email)
-    setGName(preset.name)
-    setGRole(preset.role)
-    setError('')
-  }
 
   const submit = async (e) => {
     e?.preventDefault()
@@ -343,7 +500,6 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
       const res = await loginWithGoogle({
         email: trimmed,
         name: derivedName,
-        role: gRole,
         deviceId,
         deviceLabel,
       })
@@ -357,7 +513,7 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
 
   return (
     <Sheet
-      title={t('auth.googleModalTitle')}
+      title="Sign in with Google Email"
       onClose={onClose}
       footer={
         <>
@@ -372,27 +528,6 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
       }
     >
       <form className="stack stack-16" onSubmit={submit}>
-        <div className="stack stack-8">
-          <span className="eyebrow">{t('auth.quickPick')}</span>
-          <div className="row row-8" style={{ flexWrap: 'wrap' }}>
-            {GOOGLE_PRESETS.map((p) => {
-              const active = gEmail.toLowerCase() === p.email.toLowerCase()
-              return (
-                <button
-                  key={p.email}
-                  type="button"
-                  className={'btn ' + (active ? 'btn--primary' : 'btn--secondary')}
-                  style={{ height: 34, padding: '0 12px', fontSize: 12.5 }}
-                  onClick={() => pickPreset(p)}
-                >
-                  {p.label}
-                  <span style={{ opacity: 0.78, fontWeight: 400 }}>· {p.email}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
         <Field label={t('auth.googleEmailLabel')} id="google-email" error={error}>
           <input
             id="google-email"
@@ -400,22 +535,14 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
             type="email"
             inputMode="email"
             autoComplete="email"
-            placeholder={t('auth.emailPlaceholder')}
+            autoCapitalize="none"
+            spellCheck="false"
+            placeholder="you@organization.com"
             value={gEmail}
             aria-invalid={error ? 'true' : undefined}
             onChange={(e) => {
-              const next = e.target.value
-              setGEmail(next)
+              setGEmail(e.target.value)
               setError('')
-              const matched = GOOGLE_PRESETS.find(
-                (p) => p.email.toLowerCase() === next.trim().toLowerCase(),
-              )
-              if (matched) {
-                setGName(matched.name)
-                setGRole(matched.role)
-              } else {
-                setGName('')
-              }
             }}
           />
         </Field>
@@ -425,54 +552,28 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
             id="google-name"
             className="input"
             type="text"
-            placeholder="Adaeze Okafor"
+            autoComplete="name"
+            placeholder="Your full name"
             value={gName}
             onChange={(e) => setGName(e.target.value)}
           />
         </Field>
-
-        <div className="field">
-          <span className="field__label">{t('auth.accountRoleLabel')}</span>
-          <div className="row row-8" style={{ flexWrap: 'wrap' }}>
-            {[
-              ['internee', 'Internee'],
-              ['supervisor', 'Supervisor'],
-              ['campus_admin', 'Campus Admin'],
-              ['programme_admin', 'Programme Admin'],
-              ['auditor', 'Auditor'],
-            ].map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                className={'btn ' + (gRole === val ? 'btn--primary' : 'btn--secondary')}
-                style={{ height: 32, padding: '0 10px', fontSize: 12 }}
-                onClick={() => setGRole(val)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {!googleClientId && (
-          <div className="inline-note inline-note--info">
-            <Icon name="info" size={16} />
-            <span>
-              Using local Google email sign-in. Set{' '}
-              <span className="mono strong">VITE_GOOGLE_CLIENT_ID</span> (and backend{' '}
-              <span className="mono strong">GOOGLE_CLIENT_ID</span>) to enable live Google OAuth.
-            </span>
-          </div>
-        )}
       </form>
     </Sheet>
   )
 }
 
 export function Verify() {
-  const { pendingEmail, email, demoOtpCode, onboarded, verifyOtp, requestOtp, showToast } =
-    useStore()
-  const targetEmail = pendingEmail || email || 'adaeze@example.com'
+  const {
+    pendingEmail,
+    email,
+    verificationCodeHint,
+    onboarded,
+    verifyOtp,
+    requestOtp,
+    showToast,
+  } = useStore()
+  const targetEmail = pendingEmail || email || ''
 
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
   const [error, setError] = useState('')
@@ -483,16 +584,22 @@ export function Verify() {
   const refs = useRef([])
 
   useEffect(() => {
+    if (!targetEmail) {
+      navigate('/login')
+    }
+  }, [targetEmail])
+
+  useEffect(() => {
     if (resendIn <= 0) return
     const timer = setTimeout(() => setResendIn((s) => s - 1), 1000)
     return () => clearTimeout(timer)
   }, [resendIn])
 
   const value = digits.join('')
-  const formattedDemoCode =
-    demoOtpCode && demoOtpCode.length === 6
-      ? `${demoOtpCode.slice(0, 3)} ${demoOtpCode.slice(3)}`
-      : demoOtpCode
+  const formattedCodeHint =
+    verificationCodeHint && verificationCodeHint.length === 6
+      ? `${verificationCodeHint.slice(0, 3)} ${verificationCodeHint.slice(3)}`
+      : verificationCodeHint
 
   const setDigit = (i, v) => {
     const next = [...digits]
@@ -519,7 +626,7 @@ export function Verify() {
 
   const verify = async (e) => {
     e?.preventDefault()
-    if (value.length < 6 || busy) return
+    if (value.length < 6 || busy || !targetEmail) return
     setBusy(true)
     setError('')
     try {
@@ -548,7 +655,7 @@ export function Verify() {
   }
 
   const handleResend = async () => {
-    if (resending) return
+    if (resending || !targetEmail) return
     setResending(true)
     setError('')
     try {
@@ -610,17 +717,17 @@ export function Verify() {
             <Icon name="alert" size={16} />
             <span>{error}</span>
           </div>
-        ) : demoOtpCode ? (
+        ) : verificationCodeHint ? (
           <div className="inline-note inline-note--info">
             <Icon name="info" size={16} />
             <span>
-              {t('auth.demoCode')} <span className="mono strong">{formattedDemoCode}</span>
+              Verification code: <span className="mono strong">{formattedCodeHint}</span>
             </span>
             <button
               type="button"
               className="text-btn"
               style={{ marginLeft: 'auto' }}
-              onClick={() => setDigits(String(demoOtpCode).slice(0, 6).split(''))}
+              onClick={() => setDigits(String(verificationCodeHint).slice(0, 6).split(''))}
             >
               {t('auth.useCode')}
             </button>

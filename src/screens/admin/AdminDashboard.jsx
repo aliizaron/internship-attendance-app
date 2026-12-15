@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge, Button, PageHead } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
-import { SupervisorShell } from '../supervisor/Roster.jsx'
+import { useRoute } from '../../router.jsx'
+import { AdminShell, getAdminTabs, goToAdminTab, resolveAdminTab } from './AdminShell.jsx'
 import { ADMIN_CAMPUSES } from '../../data/seed.js'
 import {
   DEFAULT_SETTINGS,
@@ -26,21 +27,15 @@ import { TabAudit } from './TabAudit.jsx'
 import { TabCompliance } from './TabCompliance.jsx'
 import { TabRetention } from './TabRetention.jsx'
 
-const TABS = [
-  { id: 'overview', code: 'D1', label: 'Overview & Metrics' },
-  { id: 'campuses', code: 'D2', label: 'Campuses, Cohorts & Holidays' },
-  { id: 'users', code: 'D3', label: 'Users & Devices' },
-  { id: 'rules', code: 'D4', label: 'Rules & Settings' },
-  { id: 'audit', code: 'D5', label: 'Audit & Restore Drills' },
-  { id: 'compliance', code: 'D6', label: 'Compliance & Flags' },
-  { id: 'retention', code: 'D7', label: 'Privacy & Retention' },
-]
-
 export function AdminDashboard() {
   const store = useStore()
   const access = useMemo(() => getAdminAccess(store), [store])
 
-  const [tab, setTab] = useState('overview')
+  const route = useRoute()
+  // Only the tabs this admin/auditor role may access (D4/D5/D7 hidden for campus_admin, etc.)
+  const TABS = useMemo(() => getAdminTabs(access.role), [access.role])
+  const tab = resolveAdminTab(TABS, typeof route === 'string' ? route : undefined)
+  const setTab = goToAdminTab
   const [loading, setLoading] = useState(false)
   const [offlineFallback, setOfflineFallback] = useState(false)
 
@@ -230,7 +225,11 @@ export function AdminDashboard() {
   }, [metricsData, overview])
 
   return (
-    <SupervisorShell queueCount={store.queue.length}>
+    <AdminShell
+      access={access}
+      activeTab={tab}
+      counts={{ compliance: pendingFlagsCount }}
+    >
       <PageHead
         eyebrow="Admin & Auditor Console"
         title="IAS Governance Console"
@@ -303,7 +302,14 @@ export function AdminDashboard() {
         )}
       </div>
 
-      {tab === 'overview' && (
+      {TABS.length === 0 && (
+        <div className="inline-note inline-note--warn mb-16" role="alert">
+          <Icon name="lock" size={16} />
+          <div>Your role does not have access to the Admin Console.</div>
+        </div>
+      )}
+
+      {tab === 'overview' && TABS.length > 0 && (
         <TabOverview
           campuses={campuses}
           metrics={metrics}
@@ -372,6 +378,6 @@ export function AdminDashboard() {
           onReload={loadAll}
         />
       )}
-    </SupervisorShell>
+    </AdminShell>
   )
 }

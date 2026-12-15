@@ -949,7 +949,7 @@ function createInitialForm() {
 
 /* ---------------- Tab 4: Isolated Event Kiosk QR ---------------- */
 
-function EventKioskQrTab({ event, liveStats, onLaunchFullscreen, onCopyCode, copiedCode }) {
+function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
   const rotationSec = Number(event?.intervalConfig?.qrRotationSeconds) || 60
   const [tokenData, setTokenData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -1027,14 +1027,6 @@ function EventKioskQrTab({ event, liveStats, onLaunchFullscreen, onCopyCode, cop
           >
             <Icon name="refresh" size={14} />
             Rotate Now
-          </Button>
-          <Button
-            variant="primary"
-            style={{ height: 34, fontSize: 12, padding: '0 12px' }}
-            onClick={onLaunchFullscreen}
-          >
-            <Icon name="monitor" size={14} />
-            Fullscreen Kiosk
           </Button>
         </div>
       </div>
@@ -1955,13 +1947,6 @@ export function EventsManager() {
     } catch {
       notify(`Join code: ${selectedEvent.joinCode}`, 'info')
     }
-  }
-
-  const handleLaunchKiosk = () => {
-    if (!selectedEvent) return
-    const qs = new URLSearchParams({ event: selectedEvent.id })
-    if (selectedEvent.joinCode) qs.set('code', selectedEvent.joinCode)
-    navigate(`/kiosk?${qs.toString()}`)
   }
 
   /* ---------------- Create Event Form Handlers ---------------- */
@@ -3226,7 +3211,6 @@ export function EventsManager() {
                 <EventKioskQrTab
                   event={selectedEvent}
                   liveStats={liveStats}
-                  onLaunchFullscreen={handleLaunchKiosk}
                   onCopyCode={handleCopyJoinCode}
                   copiedCode={copiedCode}
                 />
