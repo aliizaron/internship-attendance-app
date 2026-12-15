@@ -387,6 +387,253 @@ function normalizeSession(s, idx) {
   }
 }
 
+function formatCadenceLabel(rawCadence) {
+  const norm = String(rawCadence || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+  if (!norm) return ''
+  if (norm === 'once' || norm === 'once_per_event' || norm === 'single') return 'Once per event'
+  if (norm === 'daily') return 'Daily'
+  if (norm === 'per_session' || norm === 'session') return 'Per session'
+  if (norm === 'weekly') return 'Weekly'
+  if (norm === 'monthly') return 'Monthly'
+  if (norm === 'hourly') return 'Hourly'
+  if (norm === 'continuous' || norm === 'open') return 'Continuous'
+  const spaced = String(rawCadence).trim().replace(/[_-]+/g, ' ')
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+function formatLateAfterLabel(val) {
+  if (val === undefined || val === null || val === '') return ''
+  const str = String(val).trim()
+  if (!str) return ''
+  if (str.includes(':')) return `Late after ${str}`
+  if (/^\d+$/.test(str)) {
+    const mins = Number(str)
+    return `Late after ${mins}m`
+  }
+  return `Late after ${str}`
+}
+
+function normalizeIntervalConfig(raw) {
+  const cfg = raw?.intervalConfig || raw?.interval_config
+  if (!cfg || typeof cfg !== 'object') return null
+
+  const cadenceRaw = cfg.cadence || cfg.frequency || cfg.schedule || cfg.interval || ''
+  const cadence = cadenceRaw ? formatCadenceLabel(cadenceRaw) : ''
+  const checkInOpen = formatTimePart(cfg.checkInOpen || cfg.openTime || cfg.windowStart || '')
+  const checkInClose = formatTimePart(cfg.checkInClose || cfg.closeTime || cfg.windowEnd || '')
+  const windowLabel =
+    checkInOpen && checkInClose
+      ? `${checkInOpen}–${checkInClose}`
+      : checkInOpen
+        ? `Opens ${checkInOpen}`
+        : checkInClose
+          ? `Closes ${checkInClose}`
+          : ''
+
+  const lateRaw = cfg.lateAfterMinutes ?? cfg.lateAfter ?? cfg.graceMinutes ?? cfg.lateMinutes
+  const lateLabel =
+    lateRaw !== undefined && lateRaw !== null && lateRaw !== ''
+      ? formatLateAfterLabel(lateRaw)
+      : ''
+
+  const qrRotateRaw =
+    cfg.qrRotateSeconds ??
+    cfg.qrRotationSeconds ??
+    cfg.qrRotationSec ??
+    cfg.qrIntervalSeconds ??
+    cfg.rotateSeconds
+  const qrRotateSec =
+    qrRotateRaw !== undefined && qrRotateRaw !== null && Number(qrRotateRaw) > 0
+      ? Math.round(Number(qrRotateRaw))
+      : 0
+  const qrLabel = qrRotateSec > 0 ? `QR rotates every ${qrRotateSec}s` : ''
+
+  if (!cadence && !windowLabel && !lateLabel && !qrLabel) return null
+
+  return {
+    cadence,
+    checkInOpen,
+    checkInClose,
+    windowLabel,
+    lateLabel,
+    qrRotateSec,
+    qrLabel,
+  }
+}
+
+function normalizeStaffInfo(raw) {
+  const staffList = Array.isArray(raw?.staff)
+    ? raw.staff.filter((s) => s && typeof s === 'object')
+    : []
+  const exactAdmins = staffList.filter(
+    (s) => String(s.role || s.staffRole || '').trim().toLowerCase() === 'event_admin',
+  )
+  const fallbackAdmins = staffList.filter((s) => {
+    const r = String(s.role || s.staffRole || '').trim().toLowerCase()
+    return r === 'admin' || r === 'lead_organizer' || r === 'organizer'
+  })
+  const lead = exactAdmins[0] || fallbackAdmins[0] || staffList[0] || null
+  const leadAdminName = lead
+    ? String(lead.name || lead.fullName || lead.email || '').trim()
+    : String(raw?.leadAdmin || raw?.organizerName || raw?.organizer || '').trim()
+  const extraStaffCount = Math.max(0, staffList.length - (lead ? 1 : 0))
+  return {
+    staff: staffList,
+    leadAdminName,
+    extraStaffCount,
+  }
+}
+
+function normalizeCustomFields(raw) {
+  const list = Array.isArray(raw?.customFields)
+    ? raw.customFields
+    : Array.isArray(raw?.custom_fields)
+      ? raw.custom_fields
+      : []
+
+  return list
+    .map((f, idx) => {
+      if (typeof f === 'string') {
+        const label = f.trim()
+        if (!label) return null
+        return {
+          key: label,
+          label,
+          type: 'text',
+          required: false,
+          options: [],
+          placeholder: '',
+        }
+      }
+      if (!f || typeof f !== 'object') return null
+      const key = String(f.key || f.id || f.name || f.label || `field_${idx}`).trim()
+      const label = String(f.label || f.name || f.key || f.id || `Field ${idx + 1}`).trim()
+      const rawType = String(f.type || 'text').trim().toLowerCase()
+      const type =
+        rawType === 'select' || rawType === 'dropdown'
+          ? 'select'
+          : rawType === 'number' || rawType === 'numeric' || rawType === 'int'
+            ? 'number'
+            : 'text'
+      const options = Array.isArray(f.options)
+        ? f.options
+            .map((o) =>
+              o && typeof o === 'object'
+                ? String(o.label ?? o.value ?? '').trim()
+                : String(o ?? '').trim(),
+            )
+            .filter(Boolean)
+        : typeof f.options === 'string'
+          ? f.options
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : []
+      return {
+        key,
+        id: f.id ? String(f.id) : key,
+        name: f.name ? String(f.name) : key,
+        label,
+        type,
+        required: Boolean(f.required),
+        options,
+        placeholder: f.placeholder ? String(f.placeholder).trim() : '',
+      }
+    })
+    .filter(Boolean)
+}
+
+function normalizeCustomResponses(src, raw) {
+  const candidate =
+    src.customResponses ||
+    src.custom_responses ||
+    src.responses ||
+    raw.customResponses ||
+    null
+  if (!candidate) return {}
+  if (Array.isArray(candidate)) {
+    const out = {}
+    for (const item of candidate) {
+      if (!item || typeof item !== 'object') continue
+      const k = String(item.key || item.name || item.label || '').trim()
+      if (k && item.value !== undefined && item.value !== null && String(item.value).trim() !== '') {
+        out[k] = item.value
+      }
+    }
+    return out
+  }
+  if (typeof candidate === 'object') {
+    const out = {}
+    for (const [k, v] of Object.entries(candidate)) {
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        out[k] = v
+      }
+    }
+    return out
+  }
+  return {}
+}
+
+function formatResponseKeyLabel(rawKey) {
+  const str = String(rawKey || '').trim()
+  if (!str) return 'Response'
+  if (str.includes(' ')) return str
+  const spaced = str
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+function formatCustomResponseEntries(customResponses, customFields) {
+  if (!customResponses || typeof customResponses !== 'object') return []
+  const entries = []
+  const seenKeys = new Set()
+
+  if (Array.isArray(customFields)) {
+    for (const cf of customFields) {
+      const candidates = [cf.key, cf.id, cf.name, cf.label].filter(Boolean)
+      let matchedKey = null
+      let matchedVal
+      for (const cand of candidates) {
+        if (Object.prototype.hasOwnProperty.call(customResponses, cand)) {
+          matchedKey = cand
+          matchedVal = customResponses[cand]
+          break
+        }
+      }
+      if (
+        matchedKey !== null &&
+        matchedVal !== undefined &&
+        matchedVal !== null &&
+        String(matchedVal).trim() !== ''
+      ) {
+        seenKeys.add(matchedKey)
+        entries.push({
+          key: cf.key || matchedKey,
+          label: cf.label || formatResponseKeyLabel(matchedKey),
+          value: String(matchedVal),
+        })
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(customResponses)) {
+    if (seenKeys.has(k)) continue
+    if (v === undefined || v === null || String(v).trim() === '') continue
+    entries.push({
+      key: k,
+      label: formatResponseKeyLabel(k),
+      value: String(v),
+    })
+  }
+
+  return entries
+}
+
 function normalizeRegistration(raw, eventId, eventCode, profile) {
   const nested =
     raw.myRegistration ||
@@ -479,6 +726,8 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
       badgeType,
     })
 
+  const customResponses = normalizeCustomResponses(src, raw)
+
   return {
     id: src.id || `reg-${eventId}`,
     status: isLiveCheckedIn ? 'checked_in' : sessionsAttended > 0 ? 'attended' : 'registered',
@@ -493,6 +742,7 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
     registeredAt: src.registeredAt || src.createdAt || null,
     badgeType,
     teamName,
+    customResponses,
     passCode,
     passPayload: String(passPayload),
   }
@@ -550,6 +800,13 @@ function normalizeEvent(raw, profile) {
   )
 
   const registration = normalizeRegistration(raw, id, code, profile)
+  const intervalConfig = normalizeIntervalConfig(raw)
+  const staffInfo = normalizeStaffInfo(raw)
+  const customFields = normalizeCustomFields(raw)
+  const tracks =
+    Array.isArray(raw.tracks) && raw.tracks.length > 0
+      ? raw.tracks.map((t) => String(t).trim()).filter(Boolean)
+      : ROLE_BADGES
 
   return {
     id,
@@ -566,6 +823,12 @@ function normalizeEvent(raw, profile) {
     description: raw.description || raw.summary || '',
     venueLabel,
     dateTimeLabel: formatDateTimeWindow(raw),
+    intervalConfig,
+    staff: staffInfo.staff,
+    leadAdminName: staffInfo.leadAdminName,
+    extraStaffCount: staffInfo.extraStaffCount,
+    customFields,
+    tracks,
     capacity,
     checkedInCount,
     registeredCount,
@@ -592,6 +855,8 @@ export function Events() {
   const [rsvpEvent, setRsvpEvent] = useState(null)
   const [selectedBadge, setSelectedBadge] = useState('Participant')
   const [teamName, setTeamName] = useState('')
+  const [customResponses, setCustomResponses] = useState({})
+  const [customFieldErrors, setCustomFieldErrors] = useState({})
   const [registerBusy, setRegisterBusy] = useState(false)
 
   // QR Pass, independent Check-In / Check-Out & Certificate state
@@ -696,11 +961,18 @@ export function Events() {
               {
                 ...ev.raw,
                 ...updatedRaw,
-                myRegistration:
-                  regRaw ||
-                  updatedRaw.myRegistration ||
-                  updatedRaw.registration ||
-                  ev.raw.myRegistration,
+                myRegistration: regRaw
+                  ? {
+                      ...(fallbackRegPatch || {}),
+                      ...regRaw,
+                      customResponses:
+                        regRaw.customResponses ??
+                        regRaw.responses ??
+                        fallbackRegPatch?.customResponses,
+                    }
+                  : updatedRaw.myRegistration ||
+                    updatedRaw.registration ||
+                    ev.raw.myRegistration,
               },
               profile,
             )
@@ -764,15 +1036,56 @@ export function Events() {
 
   const openRsvpModal = (ev) => {
     setRsvpEvent(ev)
-    setSelectedBadge('Participant')
+    setSelectedBadge(ev?.tracks?.[0] || 'Participant')
     setTeamName('')
+    const initial = {}
+    if (Array.isArray(ev?.customFields)) {
+      for (const cf of ev.customFields) {
+        initial[cf.key] = ''
+      }
+    }
+    setCustomResponses(initial)
+    setCustomFieldErrors({})
   }
 
   const handleConfirmRegister = async (e) => {
     e?.preventDefault()
     if (!rsvpEvent || registerBusy) return
-    setRegisterBusy(true)
+
     const target = rsvpEvent
+    const fields = Array.isArray(target.customFields) ? target.customFields : []
+    const nextErrors = {}
+    const cleanedResponses = {}
+
+    for (const cf of fields) {
+      const rawVal = customResponses[cf.key]
+      const trimmed = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim()
+      if (cf.required && !trimmed) {
+        nextErrors[cf.key] = `${cf.label} is required`
+        continue
+      }
+      if (trimmed !== '') {
+        if (cf.type === 'number') {
+          const num = Number(trimmed)
+          if (Number.isNaN(num)) {
+            nextErrors[cf.key] = `Enter a valid number for ${cf.label}`
+            continue
+          }
+          cleanedResponses[cf.key] = num
+        } else {
+          cleanedResponses[cf.key] = trimmed
+        }
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setCustomFieldErrors(nextErrors)
+      showToast('Please fill in all required registration fields')
+      return
+    }
+
+    setCustomFieldErrors({})
+    setRegisterBusy(true)
     const payload = {
       badgeType: selectedBadge,
       role: selectedBadge,
@@ -780,6 +1093,7 @@ export function Events() {
       teamName: teamName.trim() || undefined,
       team: teamName.trim() || undefined,
       organization: teamName.trim() || undefined,
+      customResponses: cleanedResponses,
     }
     try {
       const res = await callRegister(target.id, payload)
@@ -796,6 +1110,7 @@ export function Events() {
         totalMinutesSpent: 0,
         badgeType: selectedBadge,
         teamName: teamName.trim(),
+        customResponses: cleanedResponses,
         passCode: res?.passCode || fallbackPassCode,
         passPayload:
           res?.passPayload ||
@@ -1552,7 +1867,7 @@ export function Events() {
                     ) : null}
                   </div>
 
-                  {/* Venue & Date Range / Time Window Metadata */}
+                  {/* Venue, Date Range, Organizer & Event-Specific Interval Metadata */}
                   <div className="stack" style={{ gap: 6 }}>
                     <div className="row row-8 caption" style={{ color: 'var(--text-primary)' }}>
                       <Icon name="briefcase" size={14} style={{ color: 'var(--text-secondary)', flex: 'none' }} />
@@ -1562,7 +1877,109 @@ export function Events() {
                       <Icon name="calendar" size={14} style={{ color: 'var(--text-secondary)', flex: 'none' }} />
                       <span>{ev.dateTimeLabel}</span>
                     </div>
+                    {ev.leadAdminName && (
+                      <div className="row row-8 caption" style={{ color: 'var(--text-primary)' }}>
+                        <Icon name="user" size={14} style={{ color: 'var(--text-secondary)', flex: 'none' }} />
+                        <span>
+                          <span className="muted">Lead Admin: </span>
+                          <span className="strong ink">{ev.leadAdminName}</span>
+                          {ev.extraStaffCount > 0 ? (
+                            <span className="muted"> · +{ev.extraStaffCount} staff</span>
+                          ) : null}
+                        </span>
+                      </div>
+                    )}
                   </div>
+
+                  {/* Independent Event Interval & QR Rotation Summary */}
+                  {ev.intervalConfig && (
+                    <div
+                      style={{
+                        background: 'var(--paper)',
+                        border: '1px solid var(--line)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '8px 10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div className="row between" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <Icon name="clock" size={13} style={{ color: 'var(--teal-600)', flex: 'none' }} />
+                          <span className="caption strong ink">
+                            {ev.intervalConfig.cadence || 'Check-in window'}
+                          </span>
+                        </div>
+                        {ev.intervalConfig.windowLabel && (
+                          <span className="mono caption strong" style={{ color: 'var(--teal-600)' }}>
+                            {ev.intervalConfig.windowLabel}
+                          </span>
+                        )}
+                      </div>
+                      {(ev.intervalConfig.lateLabel || ev.intervalConfig.qrLabel) && (
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {ev.intervalConfig.lateLabel && (
+                            <span
+                              className="badge mono"
+                              style={{
+                                background: '#fff',
+                                border: '1px solid var(--line)',
+                                color: 'var(--text-secondary)',
+                                fontSize: 11,
+                                fontWeight: 500,
+                                padding: '2px 7px',
+                              }}
+                            >
+                              {ev.intervalConfig.lateLabel}
+                            </span>
+                          )}
+                          {ev.intervalConfig.qrLabel && (
+                            <span
+                              className="badge mono"
+                              style={{
+                                background: '#fff',
+                                border: '1px solid var(--line)',
+                                color: 'var(--text-secondary)',
+                                fontSize: 11,
+                                fontWeight: 500,
+                                padding: '2px 7px',
+                              }}
+                            >
+                              <Icon name="qr" size={11} />
+                              {ev.intervalConfig.qrLabel}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Custom Registration Fields Tracked by This Event */}
+                  {ev.customFields.length > 0 && (
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="caption muted" style={{ fontWeight: 600 }}>
+                        Tracks:
+                      </span>
+                      {ev.customFields.map((cf) => (
+                        <span
+                          key={cf.key}
+                          className="badge"
+                          style={{
+                            background: '#eef4f7',
+                            color: 'var(--ink-900)',
+                            border: '1px solid #d4e2e8',
+                            fontSize: 11,
+                            fontWeight: 500,
+                            padding: '2px 8px',
+                          }}
+                        >
+                          {cf.label}
+                          {cf.required ? ' *' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Live Session Timer Strip when Checked In */}
                   {isLive && (
@@ -1772,7 +2189,7 @@ export function Events() {
             if (!registerBusy) setRsvpEvent(null)
           }}
         >
-          <form onSubmit={handleConfirmRegister} className="stack stack-16">
+          <form onSubmit={handleConfirmRegister} noValidate className="stack stack-16">
             <div className="context-block">
               <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <div className="row" style={{ gap: 6 }}>
@@ -1805,6 +2222,17 @@ export function Events() {
               </div>
               <div className="caption muted">{rsvpEvent.venueLabel}</div>
               <div className="caption muted mono">{rsvpEvent.dateTimeLabel}</div>
+              {(rsvpEvent.leadAdminName || rsvpEvent.intervalConfig) && (
+                <div className="caption muted" style={{ marginTop: 2 }}>
+                  {[
+                    rsvpEvent.leadAdminName ? `Lead Admin: ${rsvpEvent.leadAdminName}` : '',
+                    rsvpEvent.intervalConfig?.cadence,
+                    rsvpEvent.intervalConfig?.windowLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              )}
             </div>
 
             <Field label="Track / Role Badge">
@@ -1815,7 +2243,7 @@ export function Events() {
                   gap: 8,
                 }}
               >
-                {ROLE_BADGES.map((role) => {
+                {(rsvpEvent.tracks?.length ? rsvpEvent.tracks : ROLE_BADGES).map((role) => {
                   const selected = selectedBadge === role
                   return (
                     <button
@@ -1861,6 +2289,76 @@ export function Events() {
               />
             </Field>
 
+            {/* Dynamic Event-Specific Custom Registration Fields */}
+            {rsvpEvent.customFields.length > 0 && (
+              <div className="stack stack-12">
+                <div className="eyebrow">Event Registration Fields</div>
+                {rsvpEvent.customFields.map((cf) => {
+                  const fieldId = `rsvp-cf-${cf.key}`
+                  const val = customResponses[cf.key] ?? ''
+                  const errMsg = customFieldErrors[cf.key] || ''
+                  return (
+                    <Field
+                      key={cf.key}
+                      id={fieldId}
+                      label={cf.required ? `${cf.label} *` : cf.label}
+                      error={errMsg}
+                    >
+                      {cf.type === 'select' ? (
+                        <select
+                          id={fieldId}
+                          className="select"
+                          value={val}
+                          required={cf.required}
+                          aria-invalid={Boolean(errMsg)}
+                          style={errMsg ? { borderColor: 'var(--danger)' } : undefined}
+                          onChange={(e) => {
+                            const nextVal = e.target.value
+                            setCustomResponses((prev) => ({ ...prev, [cf.key]: nextVal }))
+                            if (errMsg) {
+                              setCustomFieldErrors((prev) => {
+                                const next = { ...prev }
+                                delete next[cf.key]
+                                return next
+                              })
+                            }
+                          }}
+                        >
+                          <option value="">Select {cf.label}...</option>
+                          {cf.options.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id={fieldId}
+                          type={cf.type === 'number' ? 'number' : 'text'}
+                          className="input"
+                          value={val}
+                          required={cf.required}
+                          aria-invalid={Boolean(errMsg)}
+                          placeholder={cf.placeholder || `Enter ${cf.label}`}
+                          onChange={(e) => {
+                            const nextVal = e.target.value
+                            setCustomResponses((prev) => ({ ...prev, [cf.key]: nextVal }))
+                            if (errMsg) {
+                              setCustomFieldErrors((prev) => {
+                                const next = { ...prev }
+                                delete next[cf.key]
+                                return next
+                              })
+                            }
+                          }}
+                        />
+                      )}
+                    </Field>
+                  )
+                })}
+              </div>
+            )}
+
             <div className="row row-8 mt-8">
               <Button
                 type="button"
@@ -1893,6 +2391,10 @@ export function Events() {
         const totalDisplayMinutes = (reg.totalMinutesSpent || 0) + liveMinutes
         const busyAction = busyActionByEvent[activePassEvent.id] || null
         const sessionHistory = [...(reg.sessions || [])].reverse()
+        const customResponseEntries = formatCustomResponseEntries(
+          reg.customResponses,
+          activePassEvent.customFields,
+        )
 
         return (
           <Sheet
@@ -2051,7 +2553,36 @@ export function Events() {
                   <dt>Event</dt>
                   <dd>{activePassEvent.title}</dd>
                 </div>
+                {activePassEvent.leadAdminName ? (
+                  <div>
+                    <dt>Lead Admin</dt>
+                    <dd>{activePassEvent.leadAdminName}</dd>
+                  </div>
+                ) : null}
               </dl>
+
+              {customResponseEntries.length > 0 && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--paper)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  <div className="eyebrow" style={{ marginBottom: 10 }}>
+                    Registration Responses
+                  </div>
+                  <dl className="detail-list">
+                    {customResponseEntries.map((entry) => (
+                      <div key={entry.key}>
+                        <dt>{entry.label}</dt>
+                        <dd>{entry.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
 
               {/* Session History List */}
               <div>

@@ -123,13 +123,30 @@ function DemoBar() {
 function Screens() {
   const rawPath = useRoute()
   const path = rawPath.split('?')[0]
-  const { authed, loading } = useStore()
+  const { authed, loading, profile } = useStore()
+  const role = profile?.role || 'internee'
+
+  const isInternee = role === 'internee'
+  const isSupervisorOnly = role === 'supervisor'
+  const isAuditor = role === 'auditor'
+  const isAdminRole = ['campus_admin', 'programme_admin', 'admin', 'auditor'].includes(role)
 
   useEffect(() => {
-    if (!loading && !authed && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
+    if (loading) return
+    if (!authed && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
       navigate('/login')
+      return
     }
-  }, [path, authed, loading])
+    if (!authed) return
+    // Strict per-role route isolation — keep each role strictly inside what they can access
+    if (isInternee && (path.startsWith('/supervisor') || path.startsWith('/admin'))) {
+      navigate('/home')
+    } else if (isSupervisorOnly && path.startsWith('/admin')) {
+      navigate('/supervisor/roster')
+    } else if (isAuditor && !path.startsWith('/admin') && !path.startsWith('/supervisor') && !PUBLIC.some((p) => path === p || path.startsWith(p + '/'))) {
+      navigate('/admin')
+    }
+  }, [path, authed, loading, isInternee, isSupervisorOnly, isAuditor])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -152,7 +169,11 @@ function Screens() {
 
   if (path === '/days') return <Days mode="onboarding" />
   if (path === '/welcome') return <Welcome />
-  if (path === '/home' || path === '/') return <Home />
+  if (path === '/home' || path === '/') {
+    if (isAuditor) return <AdminDashboard />
+    if (isSupervisorOnly) return <Roster />
+    return <Home />
+  }
   if (path === '/scan') {
     return (
       <Suspense fallback={<RouteFallback />}>
@@ -175,18 +196,20 @@ function Screens() {
   if (path === '/requests') return <Requests />
   if (path === '/profile') return <Profile />
 
-  if (path === '/supervisor/roster') return <Roster />
-  if (path === '/supervisor/events') return <EventsManager />
-  if (path === '/supervisor/exceptions') return <Exceptions />
-  if (path === '/supervisor/analytics') return <Analytics />
-  if (path === '/supervisor/logbooks') return <LogbookReview />
-  if (path === '/supervisor/reports') return <Reports />
-  if (path === '/supervisor/display') return <DisplayHealth />
-  if (path.startsWith('/supervisor/person/')) {
-    return <Person id={path.split('/')[3]} />
+  if (!isInternee) {
+    if (path === '/supervisor/roster') return <Roster />
+    if (path === '/supervisor/events') return <EventsManager />
+    if (path === '/supervisor/exceptions') return <Exceptions />
+    if (path === '/supervisor/analytics') return <Analytics />
+    if (path === '/supervisor/logbooks') return <LogbookReview />
+    if (path === '/supervisor/reports') return <Reports />
+    if (path === '/supervisor/display') return <DisplayHealth />
+    if (path.startsWith('/supervisor/person/')) {
+      return <Person id={path.split('/')[3]} />
+    }
   }
 
-  if (path === '/admin' || path.startsWith('/admin/')) {
+  if (isAdminRole && (path === '/admin' || path.startsWith('/admin/'))) {
     return <AdminDashboard />
   }
 
