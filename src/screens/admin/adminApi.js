@@ -10,15 +10,20 @@ export const ALL_ROLES = [
   'supervisor',
   'campus_admin',
   'programme_admin',
+  'super_admin',
   'auditor',
   'kiosk',
 ]
+
+export const ADMIN_ROLES = ['campus_admin', 'programme_admin', 'super_admin']
+export const NON_ADMIN_ROLES = ['internee', 'supervisor', 'auditor', 'kiosk']
 
 export const ROLE_LABELS = {
   internee: 'Internee',
   supervisor: 'Supervisor',
   campus_admin: 'Campus Admin',
   programme_admin: 'Programme Admin',
+  super_admin: 'Super Admin',
   admin: 'Programme Admin',
   auditor: 'Auditor',
   kiosk: 'Kiosk',
@@ -128,9 +133,10 @@ export function getAdminAccess(store) {
   const rawRole = String(user.role || store?.role || 'internee').toLowerCase()
   const isAuditor = rawRole === 'auditor'
   const isCampusAdmin = rawRole === 'campus_admin'
+  const isSuperAdmin = rawRole === 'super_admin'
   const isProgrammeAdmin = rawRole === 'programme_admin' || rawRole === 'admin'
-  const canWrite = isProgrammeAdmin || isCampusAdmin
-  const canManageGlobal = isProgrammeAdmin
+  const canWrite = isSuperAdmin || isProgrammeAdmin || isCampusAdmin
+  const canManageGlobal = isSuperAdmin || isProgrammeAdmin
   const campusScope = isCampusAdmin ? user.campus || user.campusName || '' : ''
   const campusScopeId = isCampusAdmin ? user.campusId || '' : ''
   return {
@@ -140,6 +146,7 @@ export function getAdminAccess(store) {
     isAuditor,
     isCampusAdmin,
     isProgrammeAdmin,
+    isSuperAdmin,
     canWrite,
     canManageGlobal,
     campusScope,
@@ -394,4 +401,24 @@ export async function downloadWatermarkedReport({
     }
     throw err
   }
+}
+
+export async function fetchPendingEvents(store) {
+  const res = await adminRequest('/api/events', store)
+  const list = Array.isArray(res) ? res : res?.events || res?.items || []
+  return list.filter((e) => e?.status === 'pending_approval')
+}
+
+export async function approveEvent(id, store) {
+  return adminRequest(`/api/events/${encodeURIComponent(id)}/approve`, store, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export async function rejectEvent(id, reason, store) {
+  return adminRequest(`/api/events/${encodeURIComponent(id)}/reject`, store, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
 }

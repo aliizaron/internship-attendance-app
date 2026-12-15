@@ -244,7 +244,7 @@ export function createBroadcaster({ loadDb, withDb } = {}) {
 
     for (const client of clients) {
       let allowed = false
-      if (client.role === 'programme_admin' || client.role === 'auditor') {
+      if (client.role === 'super_admin' || client.role === 'programme_admin' || client.role === 'auditor') {
         allowed = true
       } else if (client.role === 'supervisor' || client.role === 'campus_admin' || client.role === 'kiosk') {
         allowed = !scope.campusId || !client.campusId || scope.campusId === client.campusId
@@ -480,8 +480,8 @@ export function registerNextGenRoutes(app, deps) {
           personId: user.rosterId || null,
           internName: user.name,
           studentRef: user.studentRef || user.rosterId || user.id,
-          campus: user.campus || 'Lagos Main',
-          campusId: user.campusId || 'lagos-main',
+          campus: user.campus || 'Kampala Central',
+          campusId: user.campusId || 'kampala-central',
           programme: user.programme || 'Internship Programme',
           date,
           title,

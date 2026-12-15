@@ -678,6 +678,22 @@ export function testWebhook(id) {
   })
 }
 
+/* ---------------- Event Approvals ---------------- */
+
+export function approveEvent(id) {
+  return request(`/api/events/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: {},
+  })
+}
+
+export function rejectEvent(id, reason = '') {
+  return request(`/api/events/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: { reason },
+  })
+}
+
 /* ---------------- Real-Time Events (SSE) ---------------- */
 
 export function getEventsStreamUrl() {
@@ -775,6 +791,8 @@ export const api = {
   createWebhook,
   deleteWebhook,
   testWebhook,
+  approveEvent,
+  rejectEvent,
   getEventsStreamUrl,
 }
 

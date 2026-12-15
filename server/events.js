@@ -9,7 +9,8 @@ const VALID_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const VALID_CUSTOM_FIELD_TYPES = ['text', 'select', 'number']
 const VALID_EVENT_STAFF_ROLES = ['event_admin', 'event_supervisor', 'checkin_marshal', 'event_auditor']
 
-const ORGANIZER_ROLES = new Set(['supervisor', 'campus_admin', 'programme_admin', 'admin'])
+const ORGANIZER_ROLES = new Set(['supervisor', 'campus_admin', 'programme_admin', 'super_admin', 'admin'])
+const EVENT_APPROVER_ROLES = new Set(['super_admin', 'programme_admin', 'admin', 'campus_admin'])
 const EVENT_ADMIN_ROLES = new Set(['programme_admin', 'event_admin'])
 const EVENT_DESK_ROLES = new Set(['programme_admin', 'event_admin', 'event_supervisor', 'checkin_marshal'])
 const EVENT_READ_ROLES = new Set([
@@ -61,11 +62,10 @@ const DURATION_TYPE_LABELS = {
 }
 
 const SEED_EVENT_IDS = new Set([
-  'evt-short26',
-  'evt-allhands',
-  'evt-hack26',
-  'evt-boot26',
-  'evt-fellow26',
+  'evt-kla-hack26',
+  'evt-cloud-clinic',
+  'evt-lead-fellow',
+  'evt-jinja-summit',
 ])
 
 const LEGACY_SEED_ATTENDEE_IDS = new Set([
@@ -597,7 +597,7 @@ function normalizeStaffList(rawStaff) {
 export function getEventRole(user, event) {
   if (!user || !event) return null
   const globalRole = String(user.role || '').trim().toLowerCase()
-  if (globalRole === 'programme_admin' || globalRole === 'admin') {
+  if (globalRole === 'super_admin' || globalRole === 'programme_admin' || globalRole === 'admin') {
     return 'programme_admin'
   }
   if (globalRole === 'auditor') {
@@ -914,6 +914,22 @@ function normalizeEventRecord(evt, today = todayIsoDate()) {
     evt.schemaVersion = 2
     changed = true
   }
+  if (!['pending_approval', 'approved', 'rejected'].includes(evt.approvalStatus)) {
+    evt.approvalStatus = 'approved'
+    changed = true
+  }
+  if (evt.approvedBy === undefined) {
+    evt.approvedBy = null
+    changed = true
+  }
+  if (evt.approvedAt === undefined) {
+    evt.approvedAt = null
+    changed = true
+  }
+  if (evt.rejectionReason === undefined) {
+    evt.rejectionReason = null
+    changed = true
+  }
 
   for (const att of evt.attendees) {
     if (normalizeAttendeeRecord(att, evt, today)) changed = true
@@ -970,772 +986,432 @@ export function buildSeedEvents() {
 
   const hackStart = dayIso(-1)
   const hackEnd = dayIso(1)
-  const bootStart = dayIso(-14)
-  const bootEnd = dayIso(27)
   const fellowStart = dayIso(-30)
   const fellowEnd = dayIso(89)
+  const summitDate = dayIso(3)
+  const approvedAtIso = hoursAgo(48)
+  const adminApprover = {
+    id: "u-admin",
+    name: "David Mugisha",
+    email: "admin@ias.org",
+    role: "programme_admin",
+  }
 
   return [
     {
-      id: 'evt-short26',
+      id: "evt-kla-hack26",
       schemaVersion: 2,
-      code: 'SHORT26',
-      title: 'AI Prompt Engineering Clinic',
-      type: 'workshop',
-      durationType: 'short',
-      venue: 'Lagos Main · Studio Lab B',
-      date: today,
-      startDate: today,
-      endDate: today,
-      startTime: '10:00',
-      endTime: '12:00',
-      expectedSessions: 1,
-      requiredHours: 2,
-      allowConcurrent: true,
-      capacity: 60,
-      allowWalkIns: true,
-      tracks: ['Participant', 'Mentor', 'Facilitator', 'Guest'],
-      description: 'Focused 2-hour hands-on prompt design, structured output, and evaluation clinic.',
-      intervalConfig: {
-        cadence: 'once',
-        activeDays: [todayDayName],
-        checkInOpen: '09:30',
-        lateAfter: '10:15',
-        checkInClose: '11:00',
-        checkOutOpen: '11:45',
-        checkOutClose: '12:30',
-        qrRotationSeconds: 30,
-        minSessionMinutes: 45,
-      },
-      customFields: [
-        {
-          key: 'role',
-          label: 'Role',
-          type: 'select',
-          required: true,
-          options: ['Engineer', 'Designer', 'Product Manager', 'Analyst', 'Student'],
-        },
-        {
-          key: 'experienceLevel',
-          label: 'Experience Level',
-          type: 'select',
-          required: false,
-          options: ['Beginner', 'Intermediate', 'Advanced'],
-        },
-      ],
-      staff: [
-        {
-          id: 'stf-short-1',
-          userId: null,
-          name: 'Dr. Kemi Adesanya',
-          email: 'clinic.admin@ias.edu',
-          role: 'event_admin',
-          assignedAt: hoursAgo(24),
-        },
-        {
-          id: 'stf-short-2',
-          userId: 'u-supervisor',
-          name: 'Chukwuma Nwankwo',
-          email: 'supervisor@ias.edu',
-          role: 'event_supervisor',
-          assignedAt: hoursAgo(24),
-        },
-        {
-          id: 'stf-short-3',
-          userId: null,
-          name: 'Bola Ogunleye',
-          email: 'short.marshal@ias.edu',
-          role: 'checkin_marshal',
-          assignedAt: hoursAgo(24),
-        },
-      ],
-      createdAt: hoursAgo(24),
-      attendees: [
-        buildSeedAttendee({
-          id: 'reg-short-1',
-          userId: 'u-p2',
-          name: 'Zainab Yusuf',
-          email: 'zainab.yusuf@example.com',
-          track: 'Participant',
-          team: 'Frontend Guild',
-          customResponses: { role: 'Product Manager', experienceLevel: 'Intermediate' },
-          eventId: 'evt-short26',
-          passCode: 'SHOR-11AA22',
-          registeredAt: hoursAgo(18),
-          activeSession: {
-            id: 'sess-short-1',
-            date: today,
-            sessionLabel: 'Prompt Clinic · Lab',
-            checkInAt: minsAgo(45),
-            isLate: false,
-            lateMinutes: 0,
-          },
-        }),
-        buildSeedAttendee({
-          id: 'reg-short-2',
-          userId: 'u-p6',
-          name: 'Aisha Mohammed',
-          email: 'aisha.mohammed@example.com',
-          track: 'Participant',
-          team: 'Analytics Lab',
-          customResponses: { role: 'Analyst', experienceLevel: 'Beginner' },
-          eventId: 'evt-short26',
-          passCode: 'SHOR-33BB44',
-          registeredAt: hoursAgo(12),
-        }),
-        buildSeedAttendee({
-          id: 'reg-short-3',
-          userId: null,
-          name: 'Damilola Bankole',
-          email: 'damilola.bankole@studio.ng',
-          track: 'Mentor',
-          team: 'AI Systems',
-          customResponses: { role: 'Engineer', experienceLevel: 'Advanced' },
-          eventId: 'evt-short26',
-          passCode: 'SHOR-55CC66',
-          registeredAt: hoursAgo(10),
-        }),
-      ],
-    },
-    {
-      id: 'evt-allhands',
-      schemaVersion: 2,
-      code: 'TOWN26',
-      title: 'Q4 Engineering All-Hands & Townhall',
-      type: 'workplace',
-      durationType: 'single_day',
-      venue: 'Lagos Main · Floor 3 Commons',
-      date: today,
-      startDate: today,
-      endDate: today,
-      startTime: '14:00',
-      endTime: '16:00',
-      expectedSessions: 1,
-      requiredHours: 2,
-      allowConcurrent: true,
-      capacity: 80,
-      allowWalkIns: true,
-      tracks: ['Staff', 'Contractor', 'Intern', 'Leadership'],
-      description: 'Company-wide quarterly review, roadmap demos, and team recognition.',
-      intervalConfig: {
-        cadence: 'once',
-        activeDays: [todayDayName],
-        checkInOpen: '13:30',
-        lateAfter: '14:15',
-        checkInClose: '15:00',
-        checkOutOpen: '15:45',
-        checkOutClose: '16:30',
-        qrRotationSeconds: 45,
-        minSessionMinutes: 60,
-      },
-      customFields: [
-        {
-          key: 'employeeId',
-          label: 'Employee ID',
-          type: 'text',
-          required: true,
-        },
-        {
-          key: 'department',
-          label: 'Department',
-          type: 'select',
-          required: true,
-          options: ['Engineering', 'Product', 'Operations', 'People & Culture', 'Finance'],
-        },
-      ],
-      staff: [
-        {
-          id: 'stf-town-1',
-          userId: 'u-campus-admin',
-          name: 'Adebayo Fashola',
-          email: 'campusadmin@ias.edu',
-          role: 'event_admin',
-          assignedAt: hoursAgo(48),
-        },
-        {
-          id: 'stf-town-2',
-          userId: 'u-supervisor',
-          name: 'Chukwuma Nwankwo',
-          email: 'supervisor@ias.edu',
-          role: 'event_supervisor',
-          assignedAt: hoursAgo(48),
-        },
-        {
-          id: 'stf-town-3',
-          userId: null,
-          name: 'Seyi Balogun',
-          email: 'townhall.marshal@ias.edu',
-          role: 'checkin_marshal',
-          assignedAt: hoursAgo(48),
-        },
-      ],
-      createdAt: hoursAgo(48),
-      attendees: [
-        buildSeedAttendee({
-          id: 'reg-town-1',
-          userId: 'u-p3',
-          name: 'Emeka Nwosu',
-          email: 'emeka.nwosu@example.com',
-          track: 'Intern',
-          team: 'Backend Core',
-          customResponses: { employeeId: 'EMP-2041', department: 'Engineering' },
-          eventId: 'evt-allhands',
-          passCode: 'TOWN-5566EE',
-          registeredAt: hoursAgo(6),
-          activeSession: {
-            id: 'sess-town-1',
-            date: today,
-            sessionLabel: 'Q4 Townhall',
-            checkInAt: minsAgo(20),
-            isLate: false,
-            lateMinutes: 0,
-          },
-        }),
-        buildSeedAttendee({
-          id: 'reg-town-2',
-          userId: 'u-p7',
-          name: 'Samuel Adeyemi',
-          email: 'samuel.adeyemi@example.com',
-          track: 'Staff',
-          team: 'Platform Ops',
-          customResponses: { employeeId: 'EMP-2088', department: 'Operations' },
-          eventId: 'evt-allhands',
-          passCode: 'TOWN-7788FF',
-          registeredAt: hoursAgo(4),
-        }),
-        buildSeedAttendee({
-          id: 'reg-town-3',
-          userId: null,
-          name: 'Folake Johnson',
-          email: 'folake.johnson@corp.ng',
-          track: 'Leadership',
-          team: 'People & Culture',
-          customResponses: { employeeId: 'EMP-1109', department: 'People & Culture' },
-          eventId: 'evt-allhands',
-          passCode: 'TOWN-9900AA',
-          registeredAt: hoursAgo(8),
-          sessions: [
-            {
-              id: 'sess-town-2',
-              date: today,
-              sessionLabel: 'Leadership Prep Briefing',
-              checkInAt: `${today}T12:00:00.000Z`,
-              checkOutAt: `${today}T13:15:00.000Z`,
-              durationMinutes: 75,
-              isLate: false,
-              lateMinutes: 0,
-            },
-          ],
-        }),
-      ],
-    },
-    {
-      id: 'evt-hack26',
-      schemaVersion: 2,
-      code: 'HACK26',
-      title: 'Lagos AI & Cloud Hackathon 2026',
-      type: 'hackathon',
-      durationType: 'multi_day',
-      venue: 'Lagos Main · Innovation Hall',
+      code: "KLA-HACK26",
+      title: "Kampala Civic Tech Hackathon",
+      type: "hackathon",
+      durationType: "multi_day",
+      venue: "Kampala Central · Main Innovation Hall",
       date: hackStart,
       startDate: hackStart,
       endDate: hackEnd,
-      startTime: '09:00',
-      endTime: '21:00',
+      startTime: "08:30",
+      endTime: "20:00",
       expectedSessions: 3,
       requiredHours: 24,
-      allowConcurrent: true,
-      capacity: 120,
+      allowConcurrent: false,
+      capacity: 150,
       allowWalkIns: true,
-      tracks: ['Hacker', 'Mentor', 'Judge', 'Volunteer'],
-      description: '3-day build sprint spanning opening kickoff, mentor rounds, and live demo day.',
+      tracks: ["Hacker", "Mentor", "Judge", "Organizer"],
+      description:
+        "3-day civic technology build sprint bringing together Kampala, Entebbe, and Jinja engineering teams.",
+      approvalStatus: "approved",
+      approvedBy: adminApprover,
+      approvedAt: approvedAtIso,
+      rejectionReason: null,
       intervalConfig: {
-        cadence: 'daily',
-        activeDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-        checkInOpen: '08:00',
-        lateAfter: '09:15',
-        checkInClose: '12:00',
-        checkOutOpen: '17:00',
-        checkOutClose: '21:30',
-        qrRotationSeconds: 60,
-        minSessionMinutes: 120,
+        cadence: "daily",
+        activeDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        checkInOpen: "08:00",
+        lateAfter: "09:15",
+        checkInClose: "12:00",
+        checkOutOpen: "17:00",
+        checkOutClose: "21:30",
+        qrRotationSeconds: 45,
+        minSessionMinutes: 180,
       },
       customFields: [
         {
-          key: 'githubHandle',
-          label: 'GitHub Handle',
-          type: 'text',
+          key: "teamName",
+          label: "Team Name",
+          type: "text",
           required: true,
         },
         {
-          key: 'teamName',
-          label: 'Team Name',
-          type: 'text',
-          required: true,
-        },
-        {
-          key: 'tshirtSize',
-          label: 'T-Shirt Size',
-          type: 'select',
+          key: "techStack",
+          label: "Primary Tech Stack",
+          type: "select",
           required: false,
-          options: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+          options: ["React / Node", "Python / FastAPI", "Mobile / Flutter", "AI / Data", "Hardware / IoT"],
         },
       ],
       staff: [
         {
-          id: 'stf-hack-1',
-          userId: null,
-          name: 'Olumide Martins',
-          email: 'hack.admin@ias.edu',
-          role: 'event_admin',
-          assignedAt: hoursAgo(72),
+          id: "stf-kla-hack-1",
+          userId: "u-supervisor",
+          name: "Peter Okello",
+          email: "supervisor@ias.org",
+          role: "event_admin",
+          assignedAt: approvedAtIso,
         },
         {
-          id: 'stf-hack-2',
-          userId: 'u-supervisor',
-          name: 'Chukwuma Nwankwo',
-          email: 'supervisor@ias.edu',
-          role: 'event_supervisor',
-          assignedAt: hoursAgo(72),
-        },
-        {
-          id: 'stf-hack-3',
-          userId: null,
-          name: 'Ngozi Adeyemi',
-          email: 'ngozi.mentor@tech.io',
-          role: 'checkin_marshal',
-          assignedAt: hoursAgo(72),
+          id: "stf-kla-hack-2",
+          userId: "u-campus-admin",
+          name: "Sarah Namukasa",
+          email: "campusadmin@ias.org",
+          role: "event_supervisor",
+          assignedAt: approvedAtIso,
         },
       ],
-      createdAt: hoursAgo(72),
+      createdBy: "u-admin",
+      createdAt: approvedAtIso,
       attendees: [
         buildSeedAttendee({
-          id: 'reg-hack-1',
-          userId: 'u-p8',
-          name: 'Ngozi Eze',
-          email: 'ngozi.eze@example.com',
-          track: 'Hacker',
-          team: 'Team Pulse',
-          customResponses: { githubHandle: '@ngozieze', teamName: 'Team Pulse', tshirtSize: 'M' },
-          eventId: 'evt-hack26',
-          passCode: 'HACK-A1B2C3',
-          registeredAt: hoursAgo(48),
+          id: "reg-kla-hack-1",
+          userId: "u-p1",
+          name: "Brenda Namazzi",
+          email: "brenda.namazzi@ias.org",
+          track: "Hacker",
+          team: "Nakasero Civic Pulse",
+          customResponses: { teamName: "Nakasero Civic Pulse", techStack: "React / Node" },
+          eventId: "evt-kla-hack26",
+          passCode: "KLA-10AA22",
+          registeredAt: hoursAgo(26),
           sessions: [
             {
-              id: 'sess-hack-d1-1',
+              id: "sess-kla-hack-p1-1",
               date: hackStart,
-              sessionLabel: 'Day 1 · Kickoff & Architecture',
-              checkInAt: `${hackStart}T09:10:00.000Z`,
-              checkOutAt: `${hackStart}T17:45:00.000Z`,
-              durationMinutes: 515,
+              sessionLabel: "Day 1 · Build Sprint",
+              checkInAt: `${hackStart}T08:40:00.000Z`,
+              checkOutAt: `${hackStart}T18:10:00.000Z`,
+              durationMinutes: 570,
               isLate: false,
               lateMinutes: 0,
             },
           ],
           activeSession: {
-            id: 'sess-hack-d2-1',
+            id: "sess-kla-hack-p1-2",
             date: today,
-            sessionLabel: 'Day 2 · Build Sprint',
-            checkInAt: minsAgo(60),
-            isLate: false,
-            lateMinutes: 0,
-          },
-        }),
-        buildSeedAttendee({
-          id: 'reg-hack-2',
-          userId: 'u-p9',
-          name: 'Ibrahim Sule',
-          email: 'ibrahim.sule@example.com',
-          track: 'Hacker',
-          team: 'Team Pulse',
-          customResponses: { githubHandle: '@ibrahimsule', teamName: 'Team Pulse', tshirtSize: 'L' },
-          eventId: 'evt-hack26',
-          passCode: 'HACK-D4E5F6',
-          registeredAt: hoursAgo(48),
-          sessions: [
-            {
-              id: 'sess-hack-d1-2',
-              date: hackStart,
-              sessionLabel: 'Day 1 · Kickoff & Architecture',
-              checkInAt: `${hackStart}T09:30:00.000Z`,
-              checkOutAt: `${hackStart}T16:30:00.000Z`,
-              durationMinutes: 420,
-              isLate: true,
-              lateMinutes: 15,
-            },
-          ],
-          activeSession: {
-            id: 'sess-hack-d2-2',
-            date: today,
-            sessionLabel: 'Day 2 · Build Sprint',
-            checkInAt: minsAgo(40),
-            isLate: false,
-            lateMinutes: 0,
-          },
-        }),
-        buildSeedAttendee({
-          id: 'reg-hack-3',
-          userId: 'u-p11',
-          name: 'Kelechi Onu',
-          email: 'kelechi.onu@example.com',
-          track: 'Mentor',
-          team: 'Cloud Guild',
-          customResponses: { githubHandle: '@kelechionu', teamName: 'Cloud Guild', tshirtSize: 'XL' },
-          eventId: 'evt-hack26',
-          passCode: 'HACK-9876AA',
-          registeredAt: hoursAgo(30),
-        }),
-      ],
-    },
-    {
-      id: 'evt-boot26',
-      schemaVersion: 2,
-      code: 'BOOT26',
-      title: '6-Week Product Engineering Bootcamp',
-      type: 'workshop',
-      durationType: 'multi_week',
-      venue: 'Abuja Annex · Cohort Lab 2',
-      date: bootStart,
-      startDate: bootStart,
-      endDate: bootEnd,
-      startTime: '09:00',
-      endTime: '13:00',
-      expectedSessions: 18,
-      requiredHours: 72,
-      allowConcurrent: true,
-      capacity: 60,
-      allowWalkIns: true,
-      tracks: ['Learner', 'Mentor', 'Instructor', 'TA'],
-      description: '6-week intensive cohort covering full-stack architecture, testing, and production deployment.',
-      intervalConfig: {
-        cadence: 'weekly',
-        activeDays: ['Mon', 'Wed', 'Fri'],
-        checkInOpen: '08:30',
-        lateAfter: '09:15',
-        checkInClose: '10:30',
-        checkOutOpen: '12:30',
-        checkOutClose: '14:00',
-        qrRotationSeconds: 60,
-        minSessionMinutes: 90,
-      },
-      customFields: [
-        {
-          key: 'studentId',
-          label: 'Student ID',
-          type: 'text',
-          required: true,
-        },
-        {
-          key: 'cohortTrack',
-          label: 'Cohort Track',
-          type: 'select',
-          required: true,
-          options: ['Backend Systems', 'Frontend & UI', 'DevOps & Cloud', 'Product QA'],
-        },
-      ],
-      staff: [
-        {
-          id: 'stf-boot-1',
-          userId: null,
-          name: 'Tariq Danjuma',
-          email: 'bootcamp.admin@ias.edu',
-          role: 'event_admin',
-          assignedAt: hoursAgo(336),
-        },
-        {
-          id: 'stf-boot-2',
-          userId: null,
-          name: 'Uche Nwachukwu',
-          email: 'bootcamp.supervisor@ias.edu',
-          role: 'event_supervisor',
-          assignedAt: hoursAgo(336),
-        },
-        {
-          id: 'stf-boot-3',
-          userId: null,
-          name: 'Grace Okpara',
-          email: 'bootcamp.marshal@ias.edu',
-          role: 'checkin_marshal',
-          assignedAt: hoursAgo(336),
-        },
-      ],
-      createdAt: hoursAgo(336),
-      attendees: [
-        buildSeedAttendee({
-          id: 'reg-boot-1',
-          userId: 'u-p4',
-          name: 'Fatima Bello',
-          email: 'fatima.bello@example.com',
-          track: 'Learner',
-          team: 'Cohort Alpha',
-          customResponses: { studentId: 'BOOT-26-014', cohortTrack: 'Backend Systems' },
-          eventId: 'evt-boot26',
-          passCode: 'BOOT-22CC33',
-          registeredAt: hoursAgo(320),
-          sessions: [
-            {
-              id: 'sess-boot-w1',
-              date: dayIso(-10),
-              sessionLabel: 'Week 1 · System Design',
-              checkInAt: `${dayIso(-10)}T09:00:00.000Z`,
-              checkOutAt: `${dayIso(-10)}T13:00:00.000Z`,
-              durationMinutes: 240,
-              isLate: false,
-              lateMinutes: 0,
-            },
-            {
-              id: 'sess-boot-w2',
-              date: dayIso(-3),
-              sessionLabel: 'Week 2 · API Labs',
-              checkInAt: `${dayIso(-3)}T09:05:00.000Z`,
-              checkOutAt: `${dayIso(-3)}T13:05:00.000Z`,
-              durationMinutes: 240,
-              isLate: false,
-              lateMinutes: 0,
-            },
-          ],
-          activeSession: {
-            id: 'sess-boot-w3',
-            date: today,
-            sessionLabel: 'Week 3 · Lab',
+            sessionLabel: "Day 2 · Prototype Sprint",
             checkInAt: minsAgo(35),
             isLate: false,
             lateMinutes: 0,
           },
         }),
         buildSeedAttendee({
-          id: 'reg-boot-2',
-          userId: 'u-p10',
-          name: 'Halima Danjuma',
-          email: 'halima.danjuma@example.com',
-          track: 'Learner',
-          team: 'Cohort Alpha',
-          customResponses: { studentId: 'BOOT-26-021', cohortTrack: 'Frontend & UI' },
-          eventId: 'evt-boot26',
-          passCode: 'BOOT-44DD55',
-          registeredAt: hoursAgo(320),
+          id: "reg-kla-hack-2",
+          userId: "u-p5",
+          name: "Ritah Apili",
+          email: "ritah.apili@ias.org",
+          track: "Hacker",
+          team: "Lake Victoria Grid",
+          customResponses: { teamName: "Lake Victoria Grid", techStack: "Python / FastAPI" },
+          eventId: "evt-kla-hack26",
+          passCode: "KLA-30CC44",
+          registeredAt: hoursAgo(24),
           sessions: [
             {
-              id: 'sess-boot-p10-1',
-              date: dayIso(-12),
-              sessionLabel: 'Week 1 · Foundations',
-              checkInAt: `${dayIso(-12)}T09:00:00.000Z`,
-              checkOutAt: `${dayIso(-12)}T12:30:00.000Z`,
-              durationMinutes: 210,
-              isLate: false,
-              lateMinutes: 0,
-            },
-            {
-              id: 'sess-boot-p10-2',
-              date: dayIso(-7),
-              sessionLabel: 'Week 2 · Data Models',
-              checkInAt: `${dayIso(-7)}T09:00:00.000Z`,
-              checkOutAt: `${dayIso(-7)}T13:00:00.000Z`,
-              durationMinutes: 240,
-              isLate: false,
-              lateMinutes: 0,
-            },
-            {
-              id: 'sess-boot-p10-3',
-              date: dayIso(-2),
-              sessionLabel: 'Week 3 · Lab Prep',
-              checkInAt: `${dayIso(-2)}T09:25:00.000Z`,
-              checkOutAt: `${dayIso(-2)}T12:25:00.000Z`,
-              durationMinutes: 180,
+              id: "sess-kla-hack-p5-1",
+              date: hackStart,
+              sessionLabel: "Day 1 · Build Sprint",
+              checkInAt: `${hackStart}T09:28:00.000Z`,
+              checkOutAt: `${hackStart}T17:45:00.000Z`,
+              durationMinutes: 497,
               isLate: true,
-              lateMinutes: 10,
+              lateMinutes: 13,
             },
           ],
           activeSession: null,
         }),
-        buildSeedAttendee({
-          id: 'reg-boot-3',
-          userId: 'u-p12',
-          name: 'Blessing Ijeoma',
-          email: 'blessing.ijeoma@example.com',
-          track: 'Learner',
-          team: 'Cohort Beta',
-          customResponses: { studentId: 'BOOT-26-039', cohortTrack: 'DevOps & Cloud' },
-          eventId: 'evt-boot26',
-          passCode: 'BOOT-66EE77',
-          registeredAt: hoursAgo(240),
-        }),
       ],
     },
     {
-      id: 'evt-fellow26',
+      id: "evt-cloud-clinic",
       schemaVersion: 2,
-      code: 'FELLOW26',
-      title: '4-Month Leadership & Innovation Fellowship',
-      type: 'occasion',
-      durationType: 'multi_month',
-      venue: 'Hybrid · Lagos Main & Remote',
-      date: fellowStart,
-      startDate: fellowStart,
-      endDate: fellowEnd,
-      startTime: '08:30',
-      endTime: '16:30',
-      expectedSessions: 32,
-      requiredHours: 160,
+      code: "CLOUD-CLINIC",
+      title: "Cloud Architecture Clinic",
+      type: "workshop",
+      durationType: "short",
+      venue: "Entebbe Innovation Hub · Studio Lab B",
+      date: today,
+      startDate: today,
+      endDate: today,
+      startTime: "10:00",
+      endTime: "12:00",
+      expectedSessions: 1,
+      requiredHours: 2,
       allowConcurrent: true,
-      capacity: 100,
+      capacity: 60,
       allowWalkIns: true,
-      tracks: ['Fellow', 'Executive', 'Mentor', 'Advisor'],
-      description: '4-month multi-cohort executive leadership, venture incubation, and mentorship fellowship.',
+      tracks: ["Participant", "Mentor", "Facilitator", "Guest"],
+      description: "Focused 2-hour hands-on cloud deployment, containerization, and observability clinic.",
+      approvalStatus: "approved",
+      approvedBy: adminApprover,
+      approvedAt: approvedAtIso,
+      rejectionReason: null,
       intervalConfig: {
-        cadence: 'weekly',
-        activeDays: ['Tue', 'Thu'],
-        checkInOpen: '08:00',
-        lateAfter: '08:45',
-        checkInClose: '10:00',
-        checkOutOpen: '15:30',
-        checkOutClose: '17:00',
-        qrRotationSeconds: 90,
-        minSessionMinutes: 180,
+        cadence: "once",
+        activeDays: [todayDayName],
+        checkInOpen: "09:30",
+        lateAfter: "10:15",
+        checkInClose: "11:00",
+        checkOutOpen: "11:45",
+        checkOutClose: "12:30",
+        qrRotationSeconds: 30,
+        minSessionMinutes: 45,
       },
       customFields: [
         {
-          key: 'organization',
-          label: 'Organization',
-          type: 'text',
+          key: "role",
+          label: "Role",
+          type: "select",
           required: true,
+          options: ["Engineer", "Designer", "Product Manager", "Analyst", "Student"],
         },
         {
-          key: 'mentorName',
-          label: 'Mentor Name',
-          type: 'text',
+          key: "experienceLevel",
+          label: "Experience Level",
+          type: "select",
           required: false,
+          options: ["Beginner", "Intermediate", "Advanced"],
         },
       ],
       staff: [
         {
-          id: 'stf-fellow-1',
-          userId: null,
-          name: 'Prof. Akinwumi Cole',
-          email: 'fellowship.lead@ias.edu',
-          role: 'event_admin',
-          assignedAt: hoursAgo(720),
+          id: "stf-cloud-1",
+          userId: "u-supervisor",
+          name: "Peter Okello",
+          email: "supervisor@ias.org",
+          role: "event_admin",
+          assignedAt: approvedAtIso,
         },
         {
-          id: 'stf-fellow-2',
-          userId: null,
-          name: 'Dr. Hauwa Aliyu',
-          email: 'fellowship.supervisor@ias.edu',
-          role: 'event_supervisor',
-          assignedAt: hoursAgo(720),
-        },
-        {
-          id: 'stf-fellow-3',
-          userId: null,
-          name: 'Kolawole Adebiyi',
-          email: 'fellowship.auditor@ias.edu',
-          role: 'event_auditor',
-          assignedAt: hoursAgo(720),
+          id: "stf-cloud-2",
+          userId: "u-campus-admin",
+          name: "Sarah Namukasa",
+          email: "campusadmin@ias.org",
+          role: "event_supervisor",
+          assignedAt: approvedAtIso,
         },
       ],
-      createdAt: hoursAgo(720),
+      createdBy: "u-admin",
+      createdAt: approvedAtIso,
       attendees: [
         buildSeedAttendee({
-          id: 'reg-fellow-1',
-          userId: 'u-p5',
-          name: 'Chidi Obi',
-          email: 'chidi.obi@example.com',
-          track: 'Fellow',
-          team: 'Venture Pod 1',
-          customResponses: { organization: 'Venture Pod 1', mentorName: 'Prof. Akinwumi Cole' },
-          eventId: 'evt-fellow26',
-          passCode: 'FELL-88AA99',
-          registeredAt: hoursAgo(700),
-          sessions: [
-            {
-              id: 'sess-fell-1',
-              date: dayIso(-21),
-              sessionLabel: 'Month 1 · Opening Convocation',
-              checkInAt: `${dayIso(-21)}T08:30:00.000Z`,
-              checkOutAt: `${dayIso(-21)}T16:30:00.000Z`,
-              durationMinutes: 480,
-              isLate: false,
-              lateMinutes: 0,
-            },
-            {
-              id: 'sess-fell-2',
-              date: dayIso(-7),
-              sessionLabel: 'Month 1 · Governance Seminar',
-              checkInAt: `${dayIso(-7)}T08:40:00.000Z`,
-              checkOutAt: `${dayIso(-7)}T16:10:00.000Z`,
-              durationMinutes: 450,
-              isLate: false,
-              lateMinutes: 0,
-            },
-          ],
+          id: "reg-cloud-1",
+          userId: "u-p6",
+          name: "Samuel Tumwine",
+          email: "samuel.tumwine@ias.org",
+          track: "Participant",
+          team: "Entebbe Cloud Guild",
+          customResponses: { role: "Designer", experienceLevel: "Intermediate" },
+          eventId: "evt-cloud-clinic",
+          passCode: "CLD-10AA11",
+          registeredAt: hoursAgo(12),
           activeSession: {
-            id: 'sess-fell-3',
+            id: "sess-cloud-p6-1",
             date: today,
-            sessionLabel: 'Month 2 · Executive Roundtable',
+            sessionLabel: "Single Session · Cloud Lab",
             checkInAt: minsAgo(25),
             isLate: false,
             lateMinutes: 0,
           },
         }),
         buildSeedAttendee({
-          id: 'reg-fellow-2',
-          userId: 'u-p13',
-          name: 'Yusuf Aliyu',
-          email: 'yusuf.aliyu@example.com',
-          track: 'Fellow',
-          team: 'CivicTech Labs',
-          customResponses: { organization: 'CivicTech Labs', mentorName: 'Dr. Hauwa Aliyu' },
-          eventId: 'evt-fellow26',
-          passCode: 'FELL-10BB20',
-          registeredAt: hoursAgo(680),
+          id: "reg-cloud-2",
+          userId: "u-p2",
+          name: "Ivan Kato",
+          email: "ivan.kato@ias.org",
+          track: "Participant",
+          team: "Kampala Data Ops",
+          customResponses: { role: "Analyst", experienceLevel: "Beginner" },
+          eventId: "evt-cloud-clinic",
+          passCode: "CLD-20BB22",
+          registeredAt: hoursAgo(10),
+        }),
+      ],
+    },
+    {
+      id: "evt-lead-fellow",
+      schemaVersion: 2,
+      code: "LEAD-FELLOW",
+      title: "East Africa Leadership Fellowship",
+      type: "occasion",
+      durationType: "multi_month",
+      venue: "Kampala Central · Executive Auditorium",
+      date: fellowStart,
+      startDate: fellowStart,
+      endDate: fellowEnd,
+      startTime: "08:30",
+      endTime: "16:30",
+      expectedSessions: 12,
+      requiredHours: 72,
+      allowConcurrent: false,
+      capacity: 45,
+      allowWalkIns: false,
+      tracks: ["Fellow", "Executive", "Advisor"],
+      description:
+        "Quarterly East Africa leadership fellowship combining monthly strategy seminars and policy labs.",
+      approvalStatus: "approved",
+      approvedBy: adminApprover,
+      approvedAt: approvedAtIso,
+      rejectionReason: null,
+      intervalConfig: {
+        cadence: "weekly",
+        activeDays: ["Fri"],
+        checkInOpen: "08:00",
+        lateAfter: "08:45",
+        checkInClose: "10:00",
+        checkOutOpen: "15:30",
+        checkOutClose: "17:30",
+        qrRotationSeconds: 60,
+        minSessionMinutes: 240,
+      },
+      customFields: [
+        {
+          key: "organization",
+          label: "Organization / Institution",
+          type: "text",
+          required: true,
+        },
+        {
+          key: "mentorName",
+          label: "Assigned Mentor",
+          type: "text",
+          required: false,
+        },
+      ],
+      staff: [
+        {
+          id: "stf-lead-1",
+          userId: "u-campus-admin",
+          name: "Sarah Namukasa",
+          email: "campusadmin@ias.org",
+          role: "event_admin",
+          assignedAt: approvedAtIso,
+        },
+        {
+          id: "stf-lead-2",
+          userId: "u-supervisor",
+          name: "Peter Okello",
+          email: "supervisor@ias.org",
+          role: "event_supervisor",
+          assignedAt: approvedAtIso,
+        },
+      ],
+      createdBy: "u-campus-admin",
+      createdAt: approvedAtIso,
+      attendees: [
+        buildSeedAttendee({
+          id: "reg-lead-1",
+          userId: "u-p4",
+          name: "Moses Opio",
+          email: "moses.opio@ias.org",
+          track: "Fellow",
+          team: "Nile FinTech Lab",
+          customResponses: { organization: "Nile FinTech Lab", mentorName: "Amara Kigozi" },
+          eventId: "evt-lead-fellow",
+          passCode: "LED-10AA20",
+          registeredAt: hoursAgo(400),
           sessions: [
             {
-              id: 'sess-fell-p13-1',
+              id: "sess-lead-p4-1",
               date: dayIso(-20),
-              sessionLabel: 'Month 1 · Orientation',
-              checkInAt: `${dayIso(-20)}T08:55:00.000Z`,
-              checkOutAt: `${dayIso(-20)}T16:00:00.000Z`,
-              durationMinutes: 425,
-              isLate: true,
-              lateMinutes: 10,
-            },
-            {
-              id: 'sess-fell-p13-2',
-              date: dayIso(-10),
-              sessionLabel: 'Month 1 · Strategy Lab',
-              checkInAt: `${dayIso(-10)}T08:30:00.000Z`,
-              checkOutAt: `${dayIso(-10)}T16:00:00.000Z`,
-              durationMinutes: 450,
+              sessionLabel: "Month 1 · Opening Seminar",
+              checkInAt: `${dayIso(-20)}T08:30:00.000Z`,
+              checkOutAt: `${dayIso(-20)}T16:15:00.000Z`,
+              durationMinutes: 465,
               isLate: false,
               lateMinutes: 0,
             },
           ],
           activeSession: {
-            id: 'sess-fell-p13-3',
+            id: "sess-lead-p4-2",
             date: today,
-            sessionLabel: 'Month 2 · Leadership Lab',
-            checkInAt: minsAgo(15),
+            sessionLabel: "Month 2 · Strategy Lab",
+            checkInAt: minsAgo(20),
             isLate: false,
             lateMinutes: 0,
           },
         }),
         buildSeedAttendee({
-          id: 'reg-fellow-3',
-          userId: 'u-p14',
-          name: 'Amara Chukwu',
-          email: 'amara.chukwu@example.com',
-          track: 'Executive',
-          team: 'GreenGrid Africa',
-          customResponses: { organization: 'GreenGrid Africa', mentorName: 'Prof. Akinwumi Cole' },
-          eventId: 'evt-fellow26',
-          passCode: 'FELL-30CC40',
-          registeredAt: hoursAgo(600),
+          id: "reg-lead-2",
+          userId: "u-p8",
+          name: "Joel Wamala",
+          email: "joel.wamala@ias.org",
+          track: "Executive",
+          team: "Busoga Logistics",
+          customResponses: { organization: "Busoga Logistics", mentorName: "David Mugisha" },
+          eventId: "evt-lead-fellow",
+          passCode: "LED-20BB30",
+          registeredAt: hoursAgo(380),
         }),
       ],
     },
+    {
+      id: "evt-jinja-summit",
+      schemaVersion: 2,
+      code: "JINJA-SUMMIT",
+      title: "Jinja Digital Skills Summit",
+      type: "conference",
+      durationType: "single_day",
+      venue: "Jinja Field Campus · Nile Conference Hall",
+      date: summitDate,
+      startDate: summitDate,
+      endDate: summitDate,
+      startTime: "09:00",
+      endTime: "17:00",
+      expectedSessions: 1,
+      requiredHours: 6,
+      allowConcurrent: false,
+      capacity: 120,
+      allowWalkIns: true,
+      tracks: ["Participant", "Speaker", "VIP", "Staff"],
+      description:
+        "Full-day regional digital skills and youth employability summit at Jinja Field Campus — awaiting Admin permission to start.",
+      approvalStatus: "pending_approval",
+      approvedBy: null,
+      approvedAt: null,
+      rejectionReason: null,
+      intervalConfig: {
+        cadence: "once",
+        activeDays: [dayNameFromIso(summitDate)],
+        checkInOpen: "08:15",
+        lateAfter: "09:15",
+        checkInClose: "11:00",
+        checkOutOpen: "16:00",
+        checkOutClose: "18:00",
+        qrRotationSeconds: 60,
+        minSessionMinutes: 120,
+      },
+      customFields: [
+        {
+          key: "organization",
+          label: "Organization / Campus",
+          type: "text",
+          required: false,
+        },
+      ],
+      staff: [
+        {
+          id: "stf-jinja-1",
+          userId: "u-supervisor",
+          name: "Peter Okello",
+          email: "supervisor@ias.org",
+          role: "event_admin",
+          assignedAt: hoursAgo(3),
+        },
+      ],
+      createdBy: "u-supervisor",
+      createdAt: hoursAgo(3),
+      attendees: [],
+    },
   ]
 }
-
 export function ensureEvents(db) {
   const today = todayIsoDate()
   if (!Array.isArray(db.events) || db.events.length === 0) {
@@ -1866,6 +1542,10 @@ export function serializeEvent(evt, user) {
     activeNowCount,
     lateCount,
     myRegistration,
+    approvalStatus: evt.approvalStatus || 'approved',
+    approvedBy: evt.approvedBy || null,
+    approvedAt: evt.approvedAt || null,
+    rejectionReason: evt.rejectionReason || null,
   }
 
   if (!user || myEventRole !== null) {
@@ -2059,7 +1739,7 @@ function generateEventCertificatePdf({ event, attendee }) {
 }
 
 export function registerEventRoutes(app, deps) {
-  const { loadDb, withDb, requireAuth, requireRole, appendAuditLog, broadcastEvent } = deps
+  const { loadDb, withDb, requireAuth, requireRole, appendAuditLog, addNotification, broadcastEvent } = deps
 
   function logEventAudit(db, user, action, targetId, summary) {
     if (typeof appendAuditLog === 'function') {
@@ -2355,6 +2035,18 @@ export function registerEventRoutes(app, deps) {
     const staffOnly = req.query.staffOnly === 'true' || req.query.managed === 'true'
 
     let list = events.map((e) => serializeEvent(e, req.user))
+    const userRole = String(req.user?.role || '').trim().toLowerCase()
+    const isAdminOrAuditor = EVENT_APPROVER_ROLES.has(userRole) || userRole === 'auditor'
+
+    if (staffOnly) {
+      list = list.filter((e) => e.myEventRole !== null)
+    } else if (!isAdminOrAuditor) {
+      if (userRole === 'internee') {
+        list = list.filter((e) => e.approvalStatus === 'approved')
+      } else {
+        list = list.filter((e) => e.approvalStatus === 'approved' || e.myEventRole !== null)
+      }
+    }
     if (typeFilter && typeFilter !== 'all') {
       list = list.filter((e) => e.type === typeFilter)
     }
@@ -2363,9 +2055,6 @@ export function registerEventRoutes(app, deps) {
     }
     if (code) {
       list = list.filter((e) => e.code.toUpperCase() === code)
-    }
-    if (staffOnly) {
-      list = list.filter((e) => e.myEventRole !== null)
     }
     if (q) {
       list = list.filter(
@@ -2387,6 +2076,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
     res.json({ event: serializeEvent(evt, req.user) })
   })
 
@@ -2489,6 +2181,8 @@ export function registerEventRoutes(app, deps) {
         }
       }
 
+      const creatorRole = String(req.user.role || '').trim().toLowerCase()
+      const isApprover = EVENT_APPROVER_ROLES.has(creatorRole)
       const created = {
         id: 'evt-' + crypto.randomBytes(4).toString('hex'),
         schemaVersion: 2,
@@ -2509,6 +2203,17 @@ export function registerEventRoutes(app, deps) {
         allowWalkIns: body.allowWalkIns !== false,
         tracks,
         description: String(body.description || '').trim(),
+        approvalStatus: isApprover ? 'approved' : 'pending_approval',
+        approvedBy: isApprover
+          ? {
+              id: req.user.id,
+              name: req.user.name,
+              email: req.user.email,
+              role: req.user.role,
+            }
+          : null,
+        approvedAt: isApprover ? nowIso : null,
+        rejectionReason: null,
         intervalConfig: intervalParsed.config,
         customFields: fieldsParsed.customFields,
         staff: dedupedStaff,
@@ -2522,8 +2227,20 @@ export function registerEventRoutes(app, deps) {
         req.user,
         'event.created',
         created.id,
-        `Created ${type} "${created.title}" (${created.code}, ${durationType})`,
+        `Created ${type} "${created.title}" (${created.code}, ${durationType}, ${created.approvalStatus})`,
       )
+      if (!isApprover && typeof addNotification === 'function') {
+        addNotification(db, {
+          targetRoles: ['super_admin', 'programme_admin', 'campus_admin'],
+          campusId: req.user.campusId || null,
+          type: 'event_approval_requested',
+          title: `Event awaiting approval: ${created.title}`,
+          body: `${req.user.name || req.user.email} created "${created.title}" (${created.code}) and is awaiting Admin permission to start.`,
+          message: `${req.user.name || req.user.email} requested Admin permission to start "${created.title}".`,
+          to: `/events`,
+          meta: { eventId: created.id, code: created.code },
+        })
+      }
       return { evt: created }
     })
 
@@ -2531,6 +2248,105 @@ export function registerEventRoutes(app, deps) {
     broadcastEvent?.('event.updated', { eventId: outcome.evt.id })
     res.status(201).json({ event: serializeEvent(outcome.evt, req.user) })
   })
+
+  // Admin Event Start Permission Gate: approve a pending/rejected event
+  app.post(
+    '/api/events/:id/approve',
+    requireAuth,
+    requireRole('super_admin', 'programme_admin', 'admin', 'campus_admin'),
+    async (req, res) => {
+      const idOrCode = String(req.params.id || '')
+      const outcome = await withDb((db) => {
+        const events = ensureEvents(db)
+        const evt = findEvent(events, idOrCode)
+        if (!evt) return { error: 'Event not found.', status: 404 }
+
+        const nowIso = new Date().toISOString()
+        evt.approvalStatus = 'approved'
+        evt.approvedBy = {
+          id: req.user.id,
+          name: req.user.name,
+          email: req.user.email,
+          role: req.user.role,
+        }
+        evt.approvedAt = nowIso
+        evt.rejectionReason = null
+
+        logEventAudit(
+          db,
+          req.user,
+          'event.approved',
+          evt.id,
+          `Approved event "${evt.title}" (${evt.code}) to start`,
+        )
+
+        if (evt.createdBy && typeof addNotification === 'function') {
+          addNotification(db, {
+            userId: evt.createdBy,
+            type: 'event_approved',
+            title: `Event approved: ${evt.title}`,
+            body: `${req.user.name || req.user.email} approved "${evt.title}" (${evt.code}). Registration and check-in are now enabled.`,
+            message: `Your event "${evt.title}" (${evt.code}) has been approved to start.`,
+            to: `/events`,
+            meta: { eventId: evt.id, code: evt.code },
+          })
+        }
+
+        return { evt }
+      })
+
+      if (outcome.error) return res.status(outcome.status).json({ error: outcome.error })
+      broadcastEvent?.('event.updated', { eventId: outcome.evt.id })
+      res.json({ event: serializeEvent(outcome.evt, req.user) })
+    },
+  )
+
+  // Admin Event Start Permission Gate: reject a pending/approved event
+  app.post(
+    '/api/events/:id/reject',
+    requireAuth,
+    requireRole('super_admin', 'programme_admin', 'admin', 'campus_admin'),
+    async (req, res) => {
+      const idOrCode = String(req.params.id || '')
+      const reason = String(req.body?.reason || '').trim() || 'Rejected by Admin'
+      const outcome = await withDb((db) => {
+        const events = ensureEvents(db)
+        const evt = findEvent(events, idOrCode)
+        if (!evt) return { error: 'Event not found.', status: 404 }
+
+        evt.approvalStatus = 'rejected'
+        evt.approvedBy = null
+        evt.approvedAt = null
+        evt.rejectionReason = reason
+
+        logEventAudit(
+          db,
+          req.user,
+          'event.rejected',
+          evt.id,
+          `Rejected event "${evt.title}" (${evt.code}): ${reason}`,
+        )
+
+        if (evt.createdBy && typeof addNotification === 'function') {
+          addNotification(db, {
+            userId: evt.createdBy,
+            type: 'event_rejected',
+            title: `Event not approved: ${evt.title}`,
+            body: `${req.user.name || req.user.email} rejected "${evt.title}" (${evt.code}). Reason: ${reason}`,
+            message: `Your event "${evt.title}" (${evt.code}) was rejected: ${reason}`,
+            to: `/events`,
+            meta: { eventId: evt.id, code: evt.code, reason },
+          })
+        }
+
+        return { evt }
+      })
+
+      if (outcome.error) return res.status(outcome.status).json({ error: outcome.error })
+      broadcastEvent?.('event.updated', { eventId: outcome.evt.id })
+      res.json({ event: serializeEvent(outcome.evt, req.user) })
+    },
+  )
 
   // Update event settings, intervalConfig, and customFields (Event Admin or Programme Admin only)
   app.patch('/api/events/:id', requireAuth, async (req, res) => {
@@ -2697,6 +2513,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
 
     const eventRole = getEventRole(req.user, evt)
     if (!EVENT_READ_ROLES.has(eventRole)) {
@@ -2850,6 +2669,9 @@ export function registerEventRoutes(app, deps) {
       const events = ensureEvents(db)
       const evt = findEvent(events, idOrCode)
       if (!evt) return { error: 'Event not found.', status: 404 }
+      if (evt.approvalStatus !== 'approved') {
+        return { error: 'This event is awaiting Admin permission to start.', status: 403 }
+      }
 
       evt.attendees = evt.attendees || []
       let reg = findAttendeeForUser(evt, req.user)
@@ -2899,6 +2721,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
 
     const eventRole = getEventRole(req.user, evt)
     if (!EVENT_READ_ROLES.has(eventRole)) {
@@ -3164,6 +2989,9 @@ export function registerEventRoutes(app, deps) {
       const events = ensureEvents(db)
       const evt = findEvent(events, idOrCode)
       if (!evt) return { error: 'Event not found.', status: 404 }
+      if (evt.approvalStatus !== 'approved') {
+        return { error: 'This event is awaiting Admin permission to start.', status: 403 }
+      }
 
       const eventRole = getEventRole(req.user, evt)
       if (eventRole === 'event_auditor') {
@@ -3210,6 +3038,9 @@ export function registerEventRoutes(app, deps) {
       const events = ensureEvents(db)
       const evt = findEvent(events, idOrCode)
       if (!evt) return { error: 'Event not found.', status: 404 }
+      if (evt.approvalStatus !== 'approved') {
+        return { error: 'This event is awaiting Admin permission to start.', status: 403 }
+      }
 
       const eventRole = getEventRole(req.user, evt)
       if (eventRole === 'event_auditor') {
@@ -3240,6 +3071,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
 
     const isKioskTerminal = String(req.user.role || '').toLowerCase() === 'kiosk'
     const eventRole = getEventRole(req.user, evt)
@@ -3260,6 +3094,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
 
     const eventRole = getEventRole(req.user, evt)
     if (!EVENT_READ_ROLES.has(eventRole)) {
@@ -3354,6 +3191,9 @@ export function registerEventRoutes(app, deps) {
     const events = ensureEvents(db)
     const evt = findEvent(events, req.params.id)
     if (!evt) return res.status(404).json({ error: 'Event not found.' })
+    if (evt.approvalStatus !== 'approved') {
+      return res.status(403).json({ error: 'This event is awaiting Admin permission to start.' })
+    }
 
     const rawAttendee = findAttendeeForUser(evt, req.user)
     const attendee = rawAttendee ? serializeAttendee(rawAttendee) : null

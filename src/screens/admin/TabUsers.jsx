@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { Avatar, Badge, Button, Empty, Field, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import {
+  ADMIN_ROLES,
   ALL_ROLES,
+  NON_ADMIN_ROLES,
   PROGRAMMES,
   ROLE_LABELS,
   createUserRecord,
@@ -35,7 +37,8 @@ function accountStatusMeta(status) {
 }
 
 export function TabUsers({ users, campuses, cohorts, access, store, onReload }) {
-  const { isAuditor, isCampusAdmin, canWrite, campusScope } = access
+  const { isAuditor, isCampusAdmin, isSuperAdmin, canWrite, campusScope } = access
+  const assignableRoles = isSuperAdmin ? ALL_ROLES : NON_ADMIN_ROLES
 
   const [userQuery, setUserQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
@@ -50,7 +53,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
     phone: '',
     studentRef: '',
     role: 'internee',
-    campus: campusScope || campuses[0]?.name || 'Lagos Main',
+    campus: campusScope || campuses[0]?.name || 'Kampala Central',
     programme: PROGRAMMES[0],
     cohortId: '',
     startedAt: new Date().toISOString().slice(0, 10),
@@ -61,7 +64,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
 
   const campusNames = useMemo(() => {
     const names = campuses.map((c) => c.name).filter(Boolean)
-    return names.length ? names : ['Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+    return names.length ? names : ['Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
   }, [campuses])
 
   const filteredUsers = useMemo(() => {
@@ -88,7 +91,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
       phone: '',
       studentRef: '',
       role: 'internee',
-      campus: campusScope || campusNames[0] || 'Lagos Main',
+      campus: campusScope || campusNames[0] || 'Kampala Central',
       programme: PROGRAMMES[0],
       cohortId: cohorts[0]?.id || '',
       startedAt: new Date().toISOString().slice(0, 10),
@@ -106,7 +109,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
       phone: u.phone || '',
       studentRef: u.studentRef || '',
       role: ALL_ROLES.includes(normalizedRole) ? normalizedRole : 'internee',
-      campus: u.campus || campusScope || campusNames[0] || 'Lagos Main',
+      campus: u.campus || campusScope || campusNames[0] || 'Kampala Central',
       programme: u.programme || PROGRAMMES[0],
       cohortId: u.cohortId || '',
       startedAt: u.startedAt || '',
@@ -167,6 +170,26 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
 
   return (
     <div className="stack stack-16">
+      {isSuperAdmin ? (
+        <div className="inline-note inline-note--info" data-testid="admin-promotion-banner">
+          <Icon name="zap" size={16} />
+          <div>
+            <strong>Admin Promotion</strong> — Super Admin authority active. You can promote users to Campus Admin,
+            Programme Admin, or Super Admin.
+          </div>
+        </div>
+      ) : (
+        canWrite && (
+          <div className="inline-note inline-note--warn" data-testid="admin-promotion-locked">
+            <Icon name="lock" size={16} />
+            <div>
+              <strong>Admin Promotion Restricted</strong> — Only Super Admins can assign admin roles. You can assign
+              Internee, Supervisor, Auditor, or Kiosk roles.
+            </div>
+          </div>
+        )
+      )}
+
       <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div className="row row-8" style={{ flexWrap: 'wrap' }}>
           <label className="search" style={{ width: 240, height: 40 }}>
@@ -185,7 +208,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
             style={{ width: 170, height: 40 }}
             aria-label="Filter by role"
           >
-            <option value="all">All roles (6)</option>
+            <option value="all">All roles ({ALL_ROLES.length})</option>
             {ALL_ROLES.map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABELS[r] || r}
@@ -285,33 +308,62 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
                       </div>
                     </td>
                     <td>
-                      {isAuditor ? (
-                        <Badge status="manual">{ROLE_LABELS[displayRole] || displayRole}</Badge>
+                      {isAuditor || (!isSuperAdmin && ADMIN_ROLES.includes(displayRole)) ? (
+                        <div className="row row-8" style={{ alignItems: 'center' }}>
+                          <Badge status={ADMIN_ROLES.includes(displayRole) ? 'present' : 'manual'}>
+                            {ROLE_LABELS[displayRole] || displayRole}
+                          </Badge>
+                          {ADMIN_ROLES.includes(displayRole) && (
+                            <span className="caption muted">Admin</span>
+                          )}
+                        </div>
                       ) : (
-                        <select
-                          className="select"
-                          value={ALL_ROLES.includes(displayRole) ? displayRole : 'internee'}
-                          disabled={busy || !canWrite}
-                          aria-label={`Role for ${u.name}`}
-                          style={{ height: 34, minWidth: 155, padding: '0 32px 0 10px', fontSize: 13 }}
-                          onChange={(e) =>
-                            patchUser(
-                              u.id,
-                              { role: e.target.value },
-                              `Updated ${u.name} to ${ROLE_LABELS[e.target.value] || e.target.value}`,
-                            )
-                          }
-                        >
-                          {ALL_ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABELS[r] || r}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="row row-8" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            className="select"
+                            value={assignableRoles.includes(displayRole) ? displayRole : 'internee'}
+                            disabled={busy || !canWrite}
+                            aria-label={`Role for ${u.name}`}
+                            style={{ height: 34, minWidth: 155, padding: '0 32px 0 10px', fontSize: 13 }}
+                            onChange={(e) =>
+                              patchUser(
+                                u.id,
+                                { role: e.target.value },
+                                `Updated ${u.name} to ${ROLE_LABELS[e.target.value] || e.target.value}`,
+                              )
+                            }
+                          >
+                            {assignableRoles.map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r] || r}
+                              </option>
+                            ))}
+                          </select>
+                          {isSuperAdmin && ADMIN_ROLES.includes(displayRole) && (
+                            <Badge status="present">Admin Promotion</Badge>
+                          )}
+                          {isSuperAdmin && !ADMIN_ROLES.includes(displayRole) && (
+                            <button
+                              type="button"
+                              className="text-btn"
+                              disabled={busy}
+                              title="Promote user to Campus Admin"
+                              onClick={() =>
+                                patchUser(
+                                  u.id,
+                                  { role: 'campus_admin' },
+                                  `Promoted ${u.name} to Campus Admin`,
+                                )
+                              }
+                            >
+                              Make Admin
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td>
-                      <div className="body">{u.campus || 'Lagos Main'}</div>
+                      <div className="body">{u.campus || 'Kampala Central'}</div>
                       {(u.startedAt || u.endedAt) && (
                         <div className="caption dim mono-sm">
                           {u.startedAt || '—'} → {u.endedAt || 'open'}
@@ -460,14 +512,19 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload }) 
             </div>
             <div className="row row-12">
               <div className="grow">
-                <Field label="Role" id="u-role">
+                <Field
+                  label="Role"
+                  id="u-role"
+                  hint={!isSuperAdmin ? 'Only Super Admins can assign admin roles.' : undefined}
+                >
                   <select
                     id="u-role"
                     className="select"
+                    disabled={!isSuperAdmin && ADMIN_ROLES.includes(form.role)}
                     value={form.role}
                     onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
                   >
-                    {ALL_ROLES.map((r) => (
+                    {(!isSuperAdmin && ADMIN_ROLES.includes(form.role) ? ALL_ROLES : assignableRoles).map((r) => (
                       <option key={r} value={r}>
                         {ROLE_LABELS[r] || r}
                       </option>

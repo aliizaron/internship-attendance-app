@@ -18,6 +18,7 @@ export const VALID_ROLES = [
   'supervisor',
   'campus_admin',
   'programme_admin',
+  'super_admin',
   'admin',
   'auditor',
   'kiosk',
@@ -51,16 +52,16 @@ export const DEFAULT_SYSTEM_CONFIG = {
 }
 
 export const DEFAULT_CAMPUS_GEOFENCES = {
-  'lagos-main': { enabled: false, lat: 6.4281, lng: 3.4219, radiusMeters: 250 },
-  'abuja-annex': { enabled: false, lat: 9.0579, lng: 7.4951, radiusMeters: 250 },
-  'ibadan-hub': { enabled: false, lat: 7.42, lng: 3.9167, radiusMeters: 250 },
+  'kampala-central': { enabled: false, lat: 0.3136, lng: 32.5811, radiusMeters: 250 },
+  'entebbe-hub': { enabled: false, lat: 0.0512, lng: 32.4637, radiusMeters: 250 },
+  'jinja-campus': { enabled: false, lat: 0.4244, lng: 33.2041, radiusMeters: 250 },
 }
 
 export function normalizeGeofenceConfig(geofence, slug = '') {
   const fallback = DEFAULT_CAMPUS_GEOFENCES[slug] || {
     enabled: false,
-    lat: 6.5244,
-    lng: 3.3792,
+    lat: 0.3136,
+    lng: 32.5811,
     radiusMeters: 250,
   }
   if (!geofence || typeof geofence !== 'object') {
@@ -99,12 +100,12 @@ export function buildSeedLogbooks(now = new Date()) {
   return [
     {
       id: 'lb-seed-1',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      internName: 'Adaeze Okafor',
+      internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d10,
       title: 'PostgreSQL schema audit & attendance data cleaning',
@@ -121,8 +122,8 @@ export function buildSeedLogbooks(now = new Date()) {
       status: 'approved',
       feedback: 'Clear query structure and solid edge-case documentation.',
       reviewedById: 'u-supervisor',
-      reviewedBy: 'Chukwuma Nwankwo',
-      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedBy: 'Peter Okello',
+      reviewedByEmail: 'supervisor@ias.org',
       reviewedAt: `${d10}T17:15:00.000Z`,
       signedOffAt: `${d10}T17:15:00.000Z`,
       submittedAt: `${d10}T16:40:00.000Z`,
@@ -131,19 +132,19 @@ export function buildSeedLogbooks(now = new Date()) {
     },
     {
       id: 'lb-seed-2',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      internName: 'Adaeze Okafor',
+      internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d7,
       title: 'Rolling 14-day punctuality cohort analysis',
       summary:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Lagos Main, Abuja Annex, and Ibadan Hub cohorts.',
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central, Entebbe Innovation Hub, and Jinja Field Campus cohorts.',
       tasks:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Lagos Main, Abuja Annex, and Ibadan Hub cohorts.',
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central, Entebbe Innovation Hub, and Jinja Field Campus cohorts.',
       skills: ['Python', 'Pandas', 'Cohort Analysis'],
       skillTags: ['Python', 'Pandas', 'Cohort Analysis'],
       hours: 8,
@@ -153,8 +154,8 @@ export function buildSeedLogbooks(now = new Date()) {
       status: 'approved',
       feedback: 'Great analytical breakdown of morning check-in distributions.',
       reviewedById: 'u-supervisor',
-      reviewedBy: 'Chukwuma Nwankwo',
-      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedBy: 'Peter Okello',
+      reviewedByEmail: 'supervisor@ias.org',
       reviewedAt: `${d7}T17:20:00.000Z`,
       signedOffAt: `${d7}T17:20:00.000Z`,
       submittedAt: `${d7}T16:45:00.000Z`,
@@ -163,15 +164,15 @@ export function buildSeedLogbooks(now = new Date()) {
     },
     {
       id: 'lb-seed-3',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      internName: 'Adaeze Okafor',
+      internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d4,
-      title: 'Lagos Main weekly attendance KPI scorecard draft',
+      title: 'Kampala Central weekly attendance KPI scorecard draft',
       summary:
         'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
       tasks:
@@ -186,8 +187,8 @@ export function buildSeedLogbooks(now = new Date()) {
       feedback:
         'Please attach the comparative October baseline percentages before final sign-off.',
       reviewedById: 'u-supervisor',
-      reviewedBy: 'Chukwuma Nwankwo',
-      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedBy: 'Peter Okello',
+      reviewedByEmail: 'supervisor@ias.org',
       reviewedAt: `${d4}T17:30:00.000Z`,
       submittedAt: `${d4}T16:50:00.000Z`,
       createdAt: `${d4}T16:35:00.000Z`,
@@ -195,12 +196,12 @@ export function buildSeedLogbooks(now = new Date()) {
     },
     {
       id: 'lb-seed-4',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      internName: 'Adaeze Okafor',
+      internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d1,
       title: 'Automated anomaly flagging & ETL validation tests',
@@ -228,10 +229,10 @@ export function buildSeedLogbooks(now = new Date()) {
       id: 'lb-seed-5',
       userId: 'u-p1',
       personId: 'p1',
-      internName: 'Tunde Bakare',
+      internName: 'Brenda Namazzi',
       studentRef: 'IAS-2026-0002',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Product Design',
       date: d1,
       title: 'Kiosk QR display contrast & accessibility audit',
@@ -259,10 +260,10 @@ export function buildSeedLogbooks(now = new Date()) {
       id: 'lb-seed-6',
       userId: 'u-p2',
       personId: 'p2',
-      internName: 'Zainab Yusuf',
+      internName: 'Ivan Kato',
       studentRef: 'IAS-2026-0003',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d2,
       title: 'Exception queue turnaround latency report',
@@ -300,8 +301,13 @@ export function normalizeRole(role) {
   return role === 'admin' ? 'programme_admin' : role
 }
 
+export function isSuperAdminRole(role) {
+  return role === 'super_admin'
+}
+
 export function isProgrammeAdminRole(role) {
-  return normalizeRole(role) === 'programme_admin'
+  const norm = normalizeRole(role)
+  return norm === 'programme_admin' || norm === 'super_admin'
 }
 
 export function isCampusScopedRole(role) {
@@ -440,7 +446,7 @@ export function resolveScheduleForDate(db, user, dateISO) {
   return oldest?.days || fallback
 }
 
-function makeSeededDay(date, campus = 'Lagos Main', salt = '') {
+function makeSeededDay(date, campus = 'Kampala Central', salt = '') {
   const base = hashStr(isoDate(date) + salt)
   if (base % 17 === 0) return null
   const late = base % 5 === 0
@@ -456,7 +462,7 @@ function makeSeededDay(date, campus = 'Lagos Main', salt = '') {
   }
 }
 
-export function seedRecords(days, now = new Date(), campus = 'Lagos Main', salt = '') {
+export function seedRecords(days, now = new Date(), campus = 'Kampala Central', salt = '') {
   const out = []
   for (let offset = -1; offset <= 0; offset++) {
     const anchor = new Date(now.getFullYear(), now.getMonth() + offset, 1)
@@ -500,26 +506,20 @@ export function seedRecords(days, now = new Date(), campus = 'Lagos Main', salt 
 }
 
 const ROSTER_PEOPLE = [
-  ['Adaeze Okafor', 'Data & Analytics', 0, 'Lagos Main', 'lagos-main', ['Mon', 'Thu'], 'adaeze@example.com'],
-  ['Tunde Bakare', 'Product Design', 0, 'Lagos Main', 'lagos-main', ['Mon', 'Wed', 'Fri'], 'tunde.bakare@example.com'],
-  ['Zainab Yusuf', 'Data & Analytics', 3, 'Lagos Main', 'lagos-main', ['Mon', 'Thu'], 'zainab.yusuf@example.com'],
-  ['Emeka Nwosu', 'Engineering', 2, 'Lagos Main', 'lagos-main', ['Tue', 'Thu'], 'emeka.nwosu@example.com'],
-  ['Fatima Bello', 'Finance', 3, 'Lagos Main', 'lagos-main', ['Mon', 'Wed'], 'fatima.bello@example.com'],
-  ['Chidi Obi', 'Engineering', 1, 'Lagos Main', 'lagos-main', ['Mon', 'Tue', 'Thu'], 'chidi.obi@example.com'],
-  ['Aisha Mohammed', 'Product Design', 0, 'Lagos Main', 'lagos-main', ['Tue', 'Fri'], 'aisha.mohammed@example.com'],
-  ['Samuel Adeyemi', 'Marketing', 2, 'Lagos Main', 'lagos-main', ['Mon', 'Thu'], 'samuel.adeyemi@example.com'],
-  ['Ngozi Eze', 'Finance', 0, 'Lagos Main', 'lagos-main', ['Wed', 'Fri'], 'ngozi.eze@example.com'],
-  ['Ibrahim Sule', 'Engineering', 1, 'Lagos Main', 'lagos-main', ['Mon', 'Wed', 'Thu'], 'ibrahim.sule@example.com'],
-  ['Halima Danjuma', 'Data & Analytics', 0, 'Abuja Annex', 'abuja-annex', ['Mon', 'Thu'], 'halima.danjuma@example.com'],
-  ['Kelechi Onu', 'Marketing', 3, 'Abuja Annex', 'abuja-annex', ['Tue', 'Thu'], 'kelechi.onu@example.com'],
-  ['Blessing Ijeoma', 'Operations', 0, 'Abuja Annex', 'abuja-annex', ['Mon', 'Wed', 'Fri'], 'blessing.ijeoma@example.com'],
-  ['Yusuf Aliyu', 'Operations', 2, 'Abuja Annex', 'abuja-annex', ['Tue', 'Fri'], 'yusuf.aliyu@example.com'],
-  ['Amara Chukwu', 'Product Design', 0, 'Ibadan Hub', 'ibadan-hub', ['Mon', 'Thu'], 'amara.chukwu@example.com'],
-  ['Segun Ojo', 'Engineering', 0, 'Ibadan Hub', 'ibadan-hub', ['Wed', 'Fri'], 'segun.ojo@example.com'],
+  ['Daniel Ssemakula', 'Data & Analytics', 0, 'Kampala Central', 'kampala-central', ['Mon', 'Thu'], 'attendee@ias.org'],
+  ['Brenda Namazzi', 'Product Design', 0, 'Kampala Central', 'kampala-central', ['Mon', 'Wed', 'Fri'], 'brenda.namazzi@ias.org'],
+  ['Ivan Kato', 'Data & Analytics', 3, 'Kampala Central', 'kampala-central', ['Mon', 'Thu'], 'ivan.kato@ias.org'],
+  ['Prossy Nalule', 'Engineering', 2, 'Kampala Central', 'kampala-central', ['Tue', 'Thu'], 'prossy.nalule@ias.org'],
+  ['Moses Opio', 'Finance', 3, 'Kampala Central', 'kampala-central', ['Mon', 'Wed'], 'moses.opio@ias.org'],
+  ['Ritah Apili', 'Engineering', 1, 'Kampala Central', 'kampala-central', ['Mon', 'Tue', 'Thu'], 'ritah.apili@ias.org'],
+  ['Samuel Tumwine', 'Product Design', 0, 'Entebbe Innovation Hub', 'entebbe-hub', ['Tue', 'Fri'], 'samuel.tumwine@ias.org'],
+  ['Faith Birungi', 'Marketing', 2, 'Entebbe Innovation Hub', 'entebbe-hub', ['Mon', 'Thu'], 'faith.birungi@ias.org'],
+  ['Joel Wamala', 'Operations', 0, 'Jinja Field Campus', 'jinja-campus', ['Wed', 'Fri'], 'joel.wamala@ias.org'],
+  ['Rebecca Akello', 'Engineering', 1, 'Jinja Field Campus', 'jinja-campus', ['Mon', 'Wed', 'Thu'], 'rebecca.akello@ias.org'],
 ]
 
-const FLAGS = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device', '', '', '', '', '', '']
-const METHODS = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR']
+const FLAGS = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device']
+const METHODS = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR']
 
 const GENESIS_HASH = '0'.repeat(64)
 
@@ -668,7 +668,7 @@ export function computeSessionState(session, cfg, nowMin) {
 export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date()), now = new Date()) {
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
   const campus = resolveCampus(db, campusSlug) || db.campuses[0]
-  const slug = campus?.slug || campusSlug || 'lagos-main'
+  const slug = campus?.slug || campusSlug || 'kampala-central'
   const key = `${slug}:${dateISO}`
   const cfg = getEffectiveConfig(db, slug)
   const nowMin = now.getHours() * 60 + now.getMinutes()
@@ -702,21 +702,50 @@ export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date())
 function buildStaffUsers(nowISO) {
   return [
     {
+      id: 'u-superadmin',
+      rosterId: null,
+      email: 'superadmin@ias.org',
+      name: 'Amara Kigozi',
+      firstName: 'Amara',
+      initials: 'AK',
+      role: 'super_admin',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
+      programme: 'Executive Governance',
+      phone: '+256 772 100 0100',
+      studentRef: null,
+      cohortId: null,
+      device: 'MacBook Pro · Chrome',
+      deviceId: 'dev-mbp-ak',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-01-10',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      onboarded: true,
+      startedAt: '2025-01-10',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+    {
       id: 'u-supervisor',
       rosterId: null,
-      email: 'supervisor@ias.edu',
-      name: 'Chukwuma Nwankwo',
-      firstName: 'Chukwuma',
-      initials: 'CN',
+      email: 'supervisor@ias.org',
+      name: 'Peter Okello',
+      firstName: 'Peter',
+      initials: 'PO',
       role: 'supervisor',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Programme Operations',
-      phone: '+234 803 100 0101',
+      phone: '+256 772 100 0101',
       studentRef: null,
       cohortId: null,
       device: 'iPhone 15 · iOS 18',
-      deviceId: 'dev-iphone-15-cn',
+      deviceId: 'dev-iphone-15-po',
       deviceApproved: true,
       deviceApprovedAt: '2025-09-01',
       deviceRemovalRequested: false,
@@ -733,19 +762,19 @@ function buildStaffUsers(nowISO) {
     {
       id: 'u-campus-admin',
       rosterId: null,
-      email: 'campusadmin@ias.edu',
-      name: 'Adebayo Fashola',
-      firstName: 'Adebayo',
-      initials: 'AF',
+      email: 'campusadmin@ias.org',
+      name: 'Sarah Namukasa',
+      firstName: 'Sarah',
+      initials: 'SN',
       role: 'campus_admin',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Campus Administration',
-      phone: '+234 803 100 0102',
+      phone: '+256 772 100 0102',
       studentRef: null,
       cohortId: null,
       device: 'MacBook Air · Chrome',
-      deviceId: 'dev-mba-af',
+      deviceId: 'dev-mba-sn',
       deviceApproved: true,
       deviceApprovedAt: '2025-09-01',
       deviceRemovalRequested: false,
@@ -762,19 +791,19 @@ function buildStaffUsers(nowISO) {
     {
       id: 'u-admin',
       rosterId: null,
-      email: 'admin@ias.edu',
-      name: 'Dr. Ngozi Okonkwo',
-      firstName: 'Ngozi',
-      initials: 'NO',
+      email: 'admin@ias.org',
+      name: 'David Mugisha',
+      firstName: 'David',
+      initials: 'DM',
       role: 'programme_admin',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Administration',
-      phone: '+234 803 100 0103',
+      phone: '+256 772 100 0103',
       studentRef: null,
       cohortId: null,
       device: 'MacBook Pro · Chrome',
-      deviceId: 'dev-mbp-no',
+      deviceId: 'dev-mbp-dm',
       deviceApproved: true,
       deviceApprovedAt: '2025-01-15',
       deviceRemovalRequested: false,
@@ -791,19 +820,19 @@ function buildStaffUsers(nowISO) {
     {
       id: 'u-auditor',
       rosterId: null,
-      email: 'auditor@ias.edu',
-      name: 'Funke Akindele',
-      firstName: 'Funke',
-      initials: 'FA',
+      email: 'auditor@ias.org',
+      name: 'Grace Nakato',
+      firstName: 'Grace',
+      initials: 'GN',
       role: 'auditor',
-      campus: 'All campuses',
-      campusId: null,
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Risk & Compliance',
-      phone: '+234 803 100 0104',
+      phone: '+256 772 100 0104',
       studentRef: null,
       cohortId: null,
       device: 'ThinkPad · Firefox',
-      deviceId: 'dev-tp-fa',
+      deviceId: 'dev-tp-gn',
       deviceApproved: true,
       deviceApprovedAt: '2025-06-01',
       deviceRemovalRequested: false,
@@ -820,19 +849,19 @@ function buildStaffUsers(nowISO) {
     {
       id: 'u-kiosk',
       rosterId: null,
-      email: 'kiosk@ias.edu',
-      name: 'Lagos Main Kiosk',
+      email: 'kiosk@ias.org',
+      name: 'Kampala Central Kiosk',
       firstName: 'Kiosk',
-      initials: 'LK',
+      initials: 'KK',
       role: 'kiosk',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       programme: 'Kiosk Terminal',
       phone: null,
       studentRef: null,
       cohortId: null,
       device: 'Lobby Display Terminal',
-      deviceId: 'dev-kiosk-lagos-main',
+      deviceId: 'dev-kiosk-kampala-central',
       deviceApproved: true,
       deviceApprovedAt: '2025-09-01',
       deviceRemovalRequested: false,
@@ -855,49 +884,49 @@ export function createSeedDatabase(now = new Date()) {
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
   const yesterdayISO = isoDate(yesterday)
-  const ibadanLastSeen = new Date(now.getTime() - 38 * 60 * 1000)
+  const jinjaLastSeen = new Date(now.getTime() - 38 * 60 * 1000)
 
   const campuses = [
     {
-      id: 'lagos-main',
-      slug: 'lagos-main',
-      code: 'LAG',
-      name: 'Lagos Main',
+      id: 'kampala-central',
+      slug: 'kampala-central',
+      code: 'KLA',
+      name: 'Kampala Central',
       entrance: 'Main entrance',
-      address: '14 Marina Crescent, Victoria Island, Lagos',
+      address: 'Plot 14 Nakasero Road, Kampala',
       display: 'online',
-      timezone: 'Africa/Lagos',
+      timezone: 'Africa/Kampala',
       minDaysPerWeek: 2,
       crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['lagos-main'] },
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['kampala-central'] },
       status: 'active',
     },
     {
-      id: 'abuja-annex',
-      slug: 'abuja-annex',
-      code: 'ABJ',
-      name: 'Abuja Annex',
+      id: 'entebbe-hub',
+      slug: 'entebbe-hub',
+      code: 'EBB',
+      name: 'Entebbe Innovation Hub',
       entrance: 'North lobby',
-      address: '22 Independence Ave, Central District, Abuja',
+      address: '22 Airport Road, Entebbe',
       display: 'online',
-      timezone: 'Africa/Lagos',
+      timezone: 'Africa/Kampala',
       minDaysPerWeek: 2,
       crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['abuja-annex'] },
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['entebbe-hub'] },
       status: 'active',
     },
     {
-      id: 'ibadan-hub',
-      slug: 'ibadan-hub',
-      code: 'IBD',
-      name: 'Ibadan Hub',
+      id: 'jinja-campus',
+      slug: 'jinja-campus',
+      code: 'JIN',
+      name: 'Jinja Field Campus',
       entrance: 'Innovation wing',
-      address: '8 Bodija Estate Road, Ibadan',
+      address: '8 Nile Crescent, Jinja',
       display: 'offline',
-      timezone: 'Africa/Lagos',
+      timezone: 'Africa/Kampala',
       minDaysPerWeek: 2,
       crossMidnight: false,
-      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['ibadan-hub'] },
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['jinja-campus'] },
       status: 'active',
     },
   ]
@@ -905,9 +934,9 @@ export function createSeedDatabase(now = new Date()) {
   const cohorts = [
     {
       id: 'cohort-2026-q4',
-      name: '2026 Q4 National Cohort',
-      campusId: 'lagos-main',
-      campus: 'Lagos Main',
+      name: '2026 Q4 Kampala Cohort',
+      campusId: 'kampala-central',
+      campus: 'Kampala Central',
       programme: 'All Programmes',
       startDate: '2026-10-06',
       endDate: '2027-03-31',
@@ -916,11 +945,11 @@ export function createSeedDatabase(now = new Date()) {
       createdAt: '2026-10-01T08:00:00.000Z',
     },
     {
-      id: 'cohort-abuja-2026-q4',
-      name: '2026 Q4 Abuja Cohort',
-      campusId: 'abuja-annex',
-      campus: 'Abuja Annex',
-      programme: 'Operations & Analytics',
+      id: 'cohort-entebbe-2026-q4',
+      name: '2026 Q4 Entebbe Cohort',
+      campusId: 'entebbe-hub',
+      campus: 'Entebbe Innovation Hub',
+      programme: 'Operations & Design',
       startDate: '2026-10-06',
       endDate: '2027-03-31',
       minCommittedDays: 2,
@@ -938,7 +967,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'admin@ias.edu',
+      createdBy: 'admin@ias.org',
     },
     {
       id: 'hol-boxing-2026',
@@ -948,7 +977,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'admin@ias.edu',
+      createdBy: 'admin@ias.org',
     },
   ]
 
@@ -961,16 +990,16 @@ export function createSeedDatabase(now = new Date()) {
 
   ROSTER_PEOPLE.forEach(([name, programme, statusIndex, campus, campusId, days, email], i) => {
     const personId = 'p' + i
-    const userId = i === 0 ? 'u-adaeze' : `u-${personId}`
-    const isAdaeze = i === 0
+    const userId = i === 0 ? 'u-attendee' : `u-${personId}`
+    const isPrimaryAttendee = i === 0
     const h = hashStr(name)
     const late = statusIndex === 3
     const absent = statusIndex === 2
     const manual = statusIndex === 1
     const inMin = late ? 9 * 60 + 6 + (h % 18) : 7 * 60 + 48 + (h % 15)
-    const inTime = isAdaeze || absent ? null : timeStr(Math.floor(inMin / 60), inMin % 60)
+    const inTime = isPrimaryAttendee || absent ? null : timeStr(Math.floor(inMin / 60), inMin % 60)
     const outTime =
-      isAdaeze || absent || FLAGS[i] === 'missing-checkout'
+      isPrimaryAttendee || absent || FLAGS[i] === 'missing-checkout'
         ? null
         : timeStr(16, 20 + (h % 30))
 
@@ -978,12 +1007,12 @@ export function createSeedDatabase(now = new Date()) {
     const deviceLabel =
       i === 9
         ? 'Pixel 7a · Android 15 (new)'
-        : isAdaeze
+        : isPrimaryAttendee
           ? 'Pixel 7a · Android 15'
           : 'Android / iOS Handset'
-    const phone = `+234 803 ${String(200 + i).padStart(3, '0')} ${String(1010 + i * 37).padStart(4, '0')}`
+    const phone = `+256 772 ${String(200 + i).padStart(3, '0')} ${String(1010 + i * 37).padStart(4, '0')}`
     const studentRef = `IAS-2026-${String(i + 1).padStart(4, '0')}`
-    const cohortId = campusId === 'abuja-annex' ? 'cohort-abuja-2026-q4' : 'cohort-2026-q4'
+    const cohortId = campusId === 'entebbe-hub' ? 'cohort-entebbe-2026-q4' : 'cohort-2026-q4'
 
     users.push({
       id: userId,
@@ -1000,12 +1029,12 @@ export function createSeedDatabase(now = new Date()) {
       studentRef,
       cohortId,
       device: deviceLabel,
-      deviceId: isAdaeze ? 'dev-pixel-7a-ao' : `dev-${personId}`,
+      deviceId: isPrimaryAttendee ? 'dev-pixel-7a-ds' : `dev-${personId}`,
       deviceApproved,
       deviceApprovedAt: deviceApproved ? '2026-10-06' : null,
       deviceRemovalRequested: false,
       days: [...days],
-      onboarded: isAdaeze ? false : true,
+      onboarded: isPrimaryAttendee ? false : true,
       startedAt: '2026-10-06',
       endedAt: '2027-03-31',
       emailVerified: true,
@@ -1016,8 +1045,8 @@ export function createSeedDatabase(now = new Date()) {
       status: 'active',
     })
 
-    const rosterStatus = isAdaeze ? 'absent' : absent ? 'absent' : late ? 'late' : 'present'
-    const rosterMethod = isAdaeze || absent ? null : manual ? 'Manual' : METHODS[i]
+    const rosterStatus = isPrimaryAttendee ? 'absent' : absent ? 'absent' : late ? 'late' : 'present'
+    const rosterMethod = isPrimaryAttendee || absent ? null : manual ? 'Manual' : METHODS[i]
 
     roster.push({
       id: personId,
@@ -1044,7 +1073,7 @@ export function createSeedDatabase(now = new Date()) {
       endedAt: '2027-03-31',
     })
 
-    todayByUser[userId] = isAdaeze
+    todayByUser[userId] = isPrimaryAttendee
       ? { date: todayISO, status: 'none', in: null, out: null, late: false, campus, method: null }
       : {
           date: todayISO,
@@ -1056,8 +1085,8 @@ export function createSeedDatabase(now = new Date()) {
           method: rosterMethod,
         }
 
-    recordsByUser[userId] = seedRecords(days, now, campus, isAdaeze ? '' : `-${personId}`)
-    if (!isAdaeze && !absent) {
+    recordsByUser[userId] = seedRecords(days, now, campus, isPrimaryAttendee ? '' : `-${personId}`)
+    if (!isPrimaryAttendee && !absent) {
       recordsByUser[userId].push({
         date: todayISO,
         in: inTime,
@@ -1090,7 +1119,7 @@ export function createSeedDatabase(now = new Date()) {
       })
     }
 
-    scheduleVersionsByUser[userId] = isAdaeze
+    scheduleVersionsByUser[userId] = isPrimaryAttendee
       ? [
           {
             id: 'sv-2',
@@ -1129,12 +1158,12 @@ export function createSeedDatabase(now = new Date()) {
   const requests = [
     {
       id: 'r1',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      name: 'Adaeze Okafor',
-      initials: 'AO',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Daniel Ssemakula',
+      initials: 'DS',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       type: 'Correction',
       date: 'Mon 7 Dec',
       isoDate: '2026-12-07',
@@ -1146,12 +1175,12 @@ export function createSeedDatabase(now = new Date()) {
     },
     {
       id: 'r2',
-      userId: 'u-adaeze',
+      userId: 'u-attendee',
       personId: 'p0',
-      name: 'Adaeze Okafor',
-      initials: 'AO',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Daniel Ssemakula',
+      initials: 'DS',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       type: 'Leave',
       date: 'Thu 17 Dec',
       isoDate: '2026-12-17',
@@ -1165,10 +1194,10 @@ export function createSeedDatabase(now = new Date()) {
       id: 'r-q1',
       userId: 'u-p5',
       personId: 'p5',
-      name: 'Chidi Obi',
-      initials: 'CO',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Ritah Apili',
+      initials: 'RA',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       type: 'Correction',
       date: formatShortDate(yesterday),
       isoDate: yesterdayISO,
@@ -1182,10 +1211,10 @@ export function createSeedDatabase(now = new Date()) {
       id: 'r-q2',
       userId: 'u-p9',
       personId: 'p9',
-      name: 'Ibrahim Sule',
-      initials: 'IS',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Rebecca Akello',
+      initials: 'RA',
+      campus: 'Jinja Field Campus',
+      campusId: 'jinja-campus',
       type: 'Device',
       date: formatShortDate(now),
       isoDate: todayISO,
@@ -1199,16 +1228,16 @@ export function createSeedDatabase(now = new Date()) {
       id: 'r-q3',
       userId: 'u-p2',
       personId: 'p2',
-      name: 'Zainab Yusuf',
-      initials: 'ZY',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Ivan Kato',
+      initials: 'IK',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       type: 'Correction',
       date: formatShortDate(now),
       isoDate: todayISO,
       detail: 'Marked late by mistake',
       status: 'open',
-      note: 'Bus broke down. I was at my desk by 08:25 but my phone had died.',
+      note: 'Taxi broke down. I was at my desk by 08:25 but my phone had died.',
       createdAt: nowISO,
       queueId: 'q3',
     },
@@ -1220,10 +1249,10 @@ export function createSeedDatabase(now = new Date()) {
       requestId: 'r-q1',
       personId: 'p5',
       userId: 'u-p5',
-      name: 'Chidi Obi',
-      initials: 'CO',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Ritah Apili',
+      initials: 'RA',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       category: 'Missing check-out',
       issue: 'Missing check-out',
       requested: 'Fix check-out · yesterday 17:40',
@@ -1239,10 +1268,10 @@ export function createSeedDatabase(now = new Date()) {
       requestId: 'r-q2',
       personId: 'p9',
       userId: 'u-p9',
-      name: 'Ibrahim Sule',
-      initials: 'IS',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Rebecca Akello',
+      initials: 'RA',
+      campus: 'Jinja Field Campus',
+      campusId: 'jinja-campus',
       category: 'New device',
       issue: 'New device',
       requested: 'Approve device · Pixel 7a',
@@ -1261,14 +1290,14 @@ export function createSeedDatabase(now = new Date()) {
       requestId: 'r-q3',
       personId: 'p2',
       userId: 'u-p2',
-      name: 'Zainab Yusuf',
-      initials: 'ZY',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Ivan Kato',
+      initials: 'IK',
+      campus: 'Kampala Central',
+      campusId: 'kampala-central',
       category: 'Late',
       issue: 'Late by 34 min',
       requested: 'Present instead of Late · today 09:04',
-      reason: 'Bus broke down. I was at my desk by 08:25 but my phone had died.',
+      reason: 'Taxi broke down. I was at my desk by 08:25 but my phone had died.',
       requestType: 'Correction',
       targetDate: todayISO,
       correctedIn: '08:10',
@@ -1278,9 +1307,9 @@ export function createSeedDatabase(now = new Date()) {
   ]
 
   const displays = {
-    'lagos-main': {
-      site: 'lagos-main',
-      siteName: 'Lagos Main',
+    'kampala-central': {
+      site: 'kampala-central',
+      siteName: 'Kampala Central',
       entrance: 'Main entrance',
       status: 'online',
       lastHeartbeatAt: new Date(now.getTime() - 4 * 1000).toISOString(),
@@ -1289,9 +1318,9 @@ export function createSeedDatabase(now = new Date()) {
       uptimePct: 99.9,
       missedChecks: 0,
     },
-    'abuja-annex': {
-      site: 'abuja-annex',
-      siteName: 'Abuja Annex',
+    'entebbe-hub': {
+      site: 'entebbe-hub',
+      siteName: 'Entebbe Innovation Hub',
       entrance: 'North lobby',
       status: 'online',
       lastHeartbeatAt: new Date(now.getTime() - 11 * 1000).toISOString(),
@@ -1300,13 +1329,13 @@ export function createSeedDatabase(now = new Date()) {
       uptimePct: 99.4,
       missedChecks: 0,
     },
-    'ibadan-hub': {
-      site: 'ibadan-hub',
-      siteName: 'Ibadan Hub',
+    'jinja-campus': {
+      site: 'jinja-campus',
+      siteName: 'Jinja Field Campus',
       entrance: 'Innovation wing',
       status: 'offline',
-      lastHeartbeatAt: ibadanLastSeen.toISOString(),
-      lastRotationAt: ibadanLastSeen.toISOString(),
+      lastHeartbeatAt: jinjaLastSeen.toISOString(),
+      lastRotationAt: jinjaLastSeen.toISOString(),
       rotationNonce: 0,
       uptimePct: 94.2,
       missedChecks: 3,
@@ -1319,9 +1348,9 @@ export function createSeedDatabase(now = new Date()) {
       queueId: 'q2',
       personId: 'p9',
       userId: 'u-p9',
-      name: 'Ibrahim Sule',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
+      name: 'Rebecca Akello',
+      campus: 'Jinja Field Campus',
+      campusId: 'jinja-campus',
       severity: 'medium',
       riskScore: 40,
       flags: ['new_device'],
@@ -1333,12 +1362,12 @@ export function createSeedDatabase(now = new Date()) {
 
   const notifications = [
     {
-      id: 'notif-seed-ibadan',
+      id: 'notif-seed-jinja',
       userId: null,
-      targetRoles: ['supervisor', 'campus_admin', 'programme_admin'],
-      campusId: 'ibadan-hub',
+      targetRoles: ['supervisor', 'campus_admin', 'programme_admin', 'super_admin'],
+      campusId: 'jinja-campus',
       type: 'kiosk_offline',
-      title: 'Kiosk offline: Ibadan Hub',
+      title: 'Kiosk offline: Jinja Field Campus',
       body: 'No heartbeat received for 38 minutes. Switched to offline failover.',
       message: 'No heartbeat received for 38 minutes. Switched to offline failover.',
       to: '/supervisor/display',
@@ -1349,10 +1378,10 @@ export function createSeedDatabase(now = new Date()) {
     {
       id: 'notif-seed-queue',
       userId: null,
-      targetRoles: ['supervisor', 'campus_admin'],
-      campusId: 'lagos-main',
+      targetRoles: ['supervisor', 'campus_admin', 'super_admin'],
+      campusId: 'kampala-central',
       type: 'queue_alert',
-      title: '3 pending exceptions at Lagos Main',
+      title: '3 pending exceptions at Kampala Central',
       body: 'Review missing check-out, new device approval, and late correction.',
       message: 'Review missing check-out, new device approval, and late correction.',
       to: '/supervisor/exceptions',
@@ -1370,15 +1399,15 @@ export function createSeedDatabase(now = new Date()) {
       recoveryTimeMinutes: 4,
       notes: 'Quarterly disaster recovery verification drill — JSON & audit hash chain verified.',
       integrityValid: true,
-      executedBy: 'admin@ias.edu',
+      executedBy: 'admin@ias.org',
       executedAt: '2026-12-01T10:00:00.000Z',
     },
   ]
 
   const satisfactionRatings = [
-    { id: 'sat-1', userId: 'u-p1', campusId: 'lagos-main', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
-    { id: 'sat-2', userId: 'u-p6', campusId: 'lagos-main', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
-    { id: 'sat-3', userId: 'u-p10', campusId: 'abuja-annex', rating: 5, comment: 'Clear schedule tracker.', createdAt: nowISO },
+    { id: 'sat-1', userId: 'u-p1', campusId: 'kampala-central', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
+    { id: 'sat-2', userId: 'u-p6', campusId: 'entebbe-hub', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
+    { id: 'sat-3', userId: 'u-p8', campusId: 'jinja-campus', rating: 5, comment: 'Clear schedule tracker.', createdAt: nowISO },
   ]
 
   const db = {
@@ -1421,20 +1450,20 @@ export function createSeedDatabase(now = new Date()) {
     auditLogs: [],
   }
 
-  getOrCreateSession(db, 'lagos-main', todayISO, now)
-  getOrCreateSession(db, 'abuja-annex', todayISO, now)
-  getOrCreateSession(db, 'ibadan-hub', todayISO, now)
+  getOrCreateSession(db, 'kampala-central', todayISO, now)
+  getOrCreateSession(db, 'entebbe-hub', todayISO, now)
+  getOrCreateSession(db, 'jinja-campus', todayISO, now)
 
   appendAuditLog(db, {
     actorId: 'system',
-    actorEmail: 'system@ias.edu',
+    actorEmail: 'system@ias.org',
     actorRole: 'system',
     action: 'system.seeded',
     category: 'System',
     targetType: 'database',
     targetId: 'ias-db',
     target: 'IAS Database',
-    summary: 'Initialized internship attendance database with 3 campuses, 6 roles, and 16-intern roster',
+    summary: 'Initialized internship attendance database with 3 campuses, 7 roles, and 10-intern roster',
     details: { campuses: 3, rosterCount: roster.length, queueCount: queue.length },
   })
 
@@ -1466,7 +1495,7 @@ export function ensureDbSchema(db) {
   }
 
   if (!Array.isArray(db.campuses)) db.campuses = []
-  const codeDefaults = { 'lagos-main': 'LAG', 'abuja-annex': 'ABJ', 'ibadan-hub': 'IBD' }
+  const codeDefaults = { 'kampala-central': 'KLA', 'entebbe-hub': 'EBB', 'jinja-campus': 'JIN' }
   db.campuses.forEach((c) => {
     if (!c.slug) c.slug = String(c.id || c.name || 'campus').toLowerCase().replace(/\s+/g, '-')
     if (!c.id) c.id = c.slug
@@ -1487,9 +1516,9 @@ export function ensureDbSchema(db) {
     db.cohorts = [
       {
         id: 'cohort-2026-q4',
-        name: '2026 Q4 National Cohort',
-        campusId: 'lagos-main',
-        campus: 'Lagos Main',
+        name: '2026 Q4 Kampala Cohort',
+        campusId: 'kampala-central',
+        campus: 'Kampala Central',
         programme: 'All Programmes',
         startDate: '2026-10-06',
         endDate: '2027-03-31',
@@ -1509,7 +1538,7 @@ export function ensureDbSchema(db) {
         campus: 'All campuses',
         type: 'public_holiday',
         createdAt: '2026-10-01T08:00:00.000Z',
-        createdBy: 'admin@ias.edu',
+        createdBy: 'admin@ias.org',
       },
     ]
   }
@@ -1534,7 +1563,7 @@ export function ensureDbSchema(db) {
         recoveryTimeMinutes: 4,
         notes: 'Baseline disaster recovery drill verified.',
         integrityValid: true,
-        executedBy: 'admin@ias.edu',
+        executedBy: 'admin@ias.org',
         executedAt: '2026-12-01T10:00:00.000Z',
       },
     ]
@@ -1546,16 +1575,16 @@ export function ensureDbSchema(db) {
   if (!Array.isArray(db.webhooks)) db.webhooks = []
   if (!Array.isArray(db.satisfactionRatings)) {
     db.satisfactionRatings = [
-      { id: 'sat-1', userId: 'u-p1', campusId: 'lagos-main', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
-      { id: 'sat-2', userId: 'u-p6', campusId: 'lagos-main', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
+      { id: 'sat-1', userId: 'u-p1', campusId: 'kampala-central', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
+      { id: 'sat-2', userId: 'u-p6', campusId: 'entebbe-hub', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
     ]
   }
 
   if (!Array.isArray(db.users)) db.users = []
   if (!Array.isArray(db.roster)) db.roster = []
 
-  // Ensure staff users for all 6 roles exist and upgrade legacy admin@ias.edu to programme_admin
-  const adminUser = db.users.find((u) => u.email?.toLowerCase() === 'admin@ias.edu')
+  // Ensure staff users for all roles exist and upgrade legacy admin@ias.org to programme_admin
+  const adminUser = db.users.find((u) => u.email?.toLowerCase() === 'admin@ias.org')
   if (adminUser && adminUser.role === 'admin') {
     adminUser.role = 'programme_admin'
   }
@@ -1568,15 +1597,15 @@ export function ensureDbSchema(db) {
 
   // Enrich user & roster fields
   db.users.forEach((u, idx) => {
-    if (u.phone === undefined) u.phone = `+234 803 ${String(300 + idx).padStart(3, '0')} 0000`
+    if (u.phone === undefined) u.phone = `+256 772 ${String(300 + idx).padStart(3, '0')} 0000`
     if (u.studentRef === undefined) {
       u.studentRef = u.role === 'internee' ? `IAS-2026-${String(idx + 1).padStart(4, '0')}` : null
     }
     if (u.cohortId === undefined) {
       u.cohortId =
         u.role === 'internee'
-          ? u.campusId === 'abuja-annex'
-            ? 'cohort-abuja-2026-q4'
+          ? u.campusId === 'entebbe-hub'
+            ? 'cohort-entebbe-2026-q4'
             : 'cohort-2026-q4'
           : null
     }
@@ -1679,7 +1708,7 @@ export function resetDatabase() {
     Object.assign(db, fresh)
     appendAuditLog(db, {
       actorId: 'system',
-      actorEmail: 'demo@ias.edu',
+      actorEmail: 'system@ias.org',
       actorRole: 'system',
       action: 'demo.reset',
       category: 'System',
@@ -1701,11 +1730,135 @@ export function ensureUserToday(db, user, todayISO = isoDate(new Date())) {
       in: null,
       out: null,
       late: false,
-      campus: user.campus || 'Lagos Main',
+      campus: user.campus || 'Kampala Central',
       method: null,
     }
   }
   return db.todayByUser[user.id]
+}
+
+export function getRoleAuthority(role) {
+  const norm = normalizeRole(role || 'internee')
+  if (norm === 'super_admin') {
+    return {
+      role: 'super_admin',
+      label: 'Super Admin',
+      scope: 'All campuses · Full system & role governance',
+      canPromoteAdmins: true,
+      canApproveEvents: true,
+      canCreateEvents: true,
+      canAuditOnly: false,
+      summary:
+        'Highest authority. Can grant or revoke Admin roles, approve or reject events, and manage all campuses and system settings.',
+      permissions: [
+        'manage_admin_roles',
+        'approve_events',
+        'create_events',
+        'manage_campuses',
+        'manage_users',
+        'manage_settings',
+        'view_audit_logs',
+        'manage_attendance',
+      ],
+    }
+  }
+  if (norm === 'programme_admin') {
+    return {
+      role: 'programme_admin',
+      label: 'Programme Admin',
+      scope: 'All campuses · Programme operations',
+      canPromoteAdmins: false,
+      canApproveEvents: true,
+      canCreateEvents: true,
+      canAuditOnly: false,
+      summary:
+        'Manages programme operations, campuses, and event approvals across all sites. Cannot grant or modify Admin roles.',
+      permissions: [
+        'approve_events',
+        'create_events',
+        'manage_campuses',
+        'manage_non_admin_users',
+        'manage_settings',
+        'view_audit_logs',
+        'manage_attendance',
+      ],
+    }
+  }
+  if (norm === 'campus_admin') {
+    return {
+      role: 'campus_admin',
+      label: 'Campus Admin',
+      scope: 'Assigned campus · Site administration',
+      canPromoteAdmins: false,
+      canApproveEvents: true,
+      canCreateEvents: true,
+      canAuditOnly: false,
+      summary: 'Manages interns, supervisors, and event approvals within their assigned campus.',
+      permissions: [
+        'approve_events',
+        'create_events',
+        'manage_campus_users',
+        'view_audit_logs',
+        'manage_attendance',
+      ],
+    }
+  }
+  if (norm === 'supervisor') {
+    return {
+      role: 'supervisor',
+      label: 'Supervisor / Organizer',
+      scope: 'Assigned campus · Attendance & event drafting',
+      canPromoteAdmins: false,
+      canApproveEvents: false,
+      canCreateEvents: true,
+      canAuditOnly: false,
+      summary:
+        'Reviews attendance, exceptions, and logbooks. Can propose new events, which require Admin permission to start.',
+      permissions: [
+        'create_events_pending_approval',
+        'review_exceptions',
+        'review_logbooks',
+        'manage_sessions',
+      ],
+    }
+  }
+  if (norm === 'auditor') {
+    return {
+      role: 'auditor',
+      label: 'Auditor',
+      scope: 'All campuses · Read-only compliance',
+      canPromoteAdmins: false,
+      canApproveEvents: false,
+      canCreateEvents: false,
+      canAuditOnly: true,
+      summary: 'Strictly read-only access to attendance records, events, and hash-chained audit logs.',
+      permissions: ['view_all_events', 'view_audit_logs', 'export_reports'],
+    }
+  }
+  if (norm === 'kiosk') {
+    return {
+      role: 'kiosk',
+      label: 'Kiosk Terminal',
+      scope: 'Assigned campus · Display terminal',
+      canPromoteAdmins: false,
+      canApproveEvents: false,
+      canCreateEvents: false,
+      canAuditOnly: false,
+      summary: 'Dedicated check-in/check-out QR display terminal.',
+      permissions: ['display_kiosk_qr'],
+    }
+  }
+  return {
+    role: 'internee',
+    label: 'Attendee / Intern',
+    scope: 'Personal · Check-in, logbook & approved events',
+    canPromoteAdmins: false,
+    canApproveEvents: false,
+    canCreateEvents: false,
+    canAuditOnly: false,
+    summary: 'Checks in/out, submits logbooks and exception requests, and registers for Admin-approved events.',
+    permissions: ['self_checkin', 'submit_logbooks', 'register_approved_events'],
+  }
 }
 
 export function sanitizeUser(user) {
@@ -1728,6 +1881,7 @@ export function sanitizeUser(user) {
     initials: user.initials || initialsOf(user.name),
     role: user.role,
     effectiveRole: normalizeRole(user.role),
+    authority: getRoleAuthority(user.role),
     campus: user.campus,
     campusId: user.campusId,
     programme: user.programme,

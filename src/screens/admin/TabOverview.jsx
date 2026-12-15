@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
-import { Kpi } from '../../components/ui.jsx'
+import { useMemo, useState } from 'react'
+import { Badge, Button, Empty, Field, Kpi, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
+import { approveEvent, rejectEvent } from './adminApi.js'
 
 function metricTargetMeta(key, rawValue) {
   const num = Number(rawValue)
@@ -59,7 +60,66 @@ function metricTargetMeta(key, rawValue) {
   }
 }
 
-export function TabOverview({ campuses, metrics, overview, silenceThresholdMinutes = 5 }) {
+export function TabOverview({
+  campuses,
+  metrics,
+  overview,
+  silenceThresholdMinutes = 5,
+  events = [],
+  access,
+  store,
+  onReload,
+}) {
+  const isAuditor = Boolean(access?.isAuditor)
+  const [busyEventId, setBusyEventId] = useState(null)
+  const [rejectTarget, setRejectTarget] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectErr, setRejectErr] = useState('')
+
+  const pendingEvents = useMemo(
+    () => (Array.isArray(events) ? events : []).filter((e) => e?.status === 'pending_approval'),
+    [events],
+  )
+
+  const handleApproveEvent = async (ev) => {
+    setBusyEventId(ev.id)
+    try {
+      await approveEvent(ev.id, store)
+      store?.showToast?.(`Permitted event start: ${ev.title || ev.name || ev.code || ev.id}`)
+      onReload?.()
+    } catch (err) {
+      store?.showToast?.(err?.message || 'Could not permit event start.')
+    } finally {
+      setBusyEventId(null)
+    }
+  }
+
+  const openRejectModal = (ev) => {
+    setRejectTarget(ev)
+    setRejectReason('')
+    setRejectErr('')
+  }
+
+  const handleRejectEvent = async (e) => {
+    e?.preventDefault()
+    const reason = rejectReason.trim()
+    if (!reason) {
+      setRejectErr('Please provide a reason for rejecting this event.')
+      return
+    }
+    setBusyEventId(rejectTarget.id)
+    setRejectErr('')
+    try {
+      await rejectEvent(rejectTarget.id, reason, store)
+      store?.showToast?.(`Rejected event: ${rejectTarget.title || rejectTarget.name || rejectTarget.id}`)
+      setRejectTarget(null)
+      onReload?.()
+    } catch (err) {
+      setRejectErr(err?.message || 'Could not reject event.')
+    } finally {
+      setBusyEventId(null)
+    }
+  }
   const aggregateKpis = useMemo(() => {
     const sum = campuses.reduce(
       (acc, c) => ({
@@ -142,6 +202,98 @@ export function TabOverview({ campuses, metrics, overview, silenceThresholdMinut
         <Kpi label="Unaccounted" value={aggregateKpis.unaccounted} tone="late" />
         <Kpi label="Attendance Rate" value={`${aggregateKpis.rate}%`} />
       </div>
+
+      <section className="card stack stack-16" data-testid="pending-events-queue">
+        <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div className="row row-8" style={{ alignItems: 'center' }}>
+              <h2 className="subheading">Events Awaiting Admin Permission</h2>
+              <Badge status={pendingEvents.length > 0 ? 'held' : 'present'}>
+                {pendingEvents.length} pending
+              </Badge>
+            </div>
+            <p className="caption muted mt-4">
+              Organizers cannot open event attendance until an Admin permits the event start.
+            </p>
+          </div>
+        </div>
+
+        {pendingEvents.length === 0 ? (
+          <Empty
+            icon="calendar"
+            title="No events awaiting admin permission"
+            body="New event start requests from organizers will appear here for approval."
+          />
+        ) : (
+          <div className="stack stack-12">
+            {pendingEvents.map((ev) => {
+              const title = ev.title || ev.name || 'Untitled Event'
+              const code = ev.code || ev.eventCode || '—'
+              const organizer =
+                ev.organizerName ||
+                ev.organizer?.name ||
+                (typeof ev.organizer === 'string' ? ev.organizer : '') ||
+                ev.createdByName ||
+                '—'
+              const venue = ev.venue || ev.location || ev.campus || '—'
+              const date = ev.date || ev.startDate || (ev.startsAt ? String(ev.startsAt).slice(0, 10) : '—')
+              const duration =
+                ev.duration ||
+                (ev.durationMinutes ? `${ev.durationMinutes} min` : ev.durationHours ? `${ev.durationHours}h` : '—')
+              const isBusy = busyEventId === ev.id
+
+              return (
+                <div
+                  key={ev.id}
+                  className="card"
+                  style={{
+                    padding: 14,
+                    borderColor: 'var(--amber-500, #d97706)',
+                    background: 'var(--surface-1, #fff)',
+                  }}
+                >
+                  <div className="row between" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+                    <div className="stack stack-4">
+                      <div className="row row-8" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span className="strong">{title}</span>
+                        <span className="mono-sm badge">{code}</span>
+                        <Badge status="held">Pending Approval</Badge>
+                      </div>
+                      <div className="caption muted">
+                        Organizer: <strong>{organizer}</strong> · Venue: <strong>{venue}</strong> · Date:{' '}
+                        <span className="mono-sm">{date}</span> · Duration: <span className="mono-sm">{duration}</span>
+                      </div>
+                    </div>
+
+                    {!isAuditor && (
+                      <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+                        <Button
+                          size="sm"
+                          onClick={() => handleApproveEvent(ev)}
+                          loading={isBusy}
+                          disabled={Boolean(busyEventId)}
+                        >
+                          <Icon name="check" size={14} />
+                          Permit Event Start
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openRejectModal(ev)}
+                          disabled={Boolean(busyEventId)}
+                        >
+                          <Icon name="x" size={14} />
+                          Reject
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
@@ -255,6 +407,39 @@ export function TabOverview({ campuses, metrics, overview, silenceThresholdMinut
           ))}
         </div>
       </div>
+      {rejectTarget && (
+        <Sheet
+          title={`Reject Event: ${rejectTarget.title || rejectTarget.name || rejectTarget.code || 'Event'}`}
+          onClose={() => setRejectTarget(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setRejectTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={handleRejectEvent}
+                loading={busyEventId === rejectTarget.id}
+              >
+                Confirm Reject
+              </Button>
+            </>
+          }
+        >
+          <form className="stack stack-16" onSubmit={handleRejectEvent}>
+            <Field label="Rejection reason" id="reject-event-reason" error={rejectErr}>
+              <input
+                id="reject-event-reason"
+                className="input"
+                placeholder="e.g. Missing venue clearance or conflicting schedule"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                autoFocus
+              />
+            </Field>
+          </form>
+        </Sheet>
+      )}
     </div>
   )
 }

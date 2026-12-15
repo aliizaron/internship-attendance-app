@@ -10,9 +10,9 @@ const TOKEN_REFRESH_MIN_MS = 30000
 const HEARTBEAT_INTERVAL_MS = 30000
 
 const CAMPUSES = [
-  { slug: 'lagos-main', name: 'Lagos Main', entrance: 'Main entrance' },
-  { slug: 'abuja-annex', name: 'Abuja Annex', entrance: 'North lobby' },
-  { slug: 'ibadan-hub', name: 'Ibadan Hub', entrance: 'Front desk' },
+  { slug: 'kampala-central', name: 'Kampala Central' },
+  { slug: 'entebbe-hub', name: 'Entebbe Innovation Hub' },
+  { slug: 'jinja-campus', name: 'Jinja Field Campus' },
 ]
 
 function loadKioskKey() {
@@ -389,7 +389,7 @@ export function Kiosk() {
         <div>
           <div className="kiosk__campus">{campus.name}</div>
           <div className="kiosk__date" style={{ marginTop: 4 }}>
-            Attendance · {campus.entrance}
+            Attendance{campus.entrance ? ` · ${campus.entrance}` : ''}
             {wakeLocked ? ' · Wake lock on' : ''}
           </div>
         </div>

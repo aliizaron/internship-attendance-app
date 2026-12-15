@@ -53,7 +53,7 @@ function makeDay(date, h) {
     in: time(Math.floor(inMin / 60), inMin % 60),
     out: time(Math.floor(outMin / 60), outMin % 60),
     status: late ? 'late' : 'present',
-    campus: 'Lagos Main',
+    campus: 'Kampala Central',
     method: 'QR scan',
   }
 }
@@ -70,11 +70,11 @@ export function seedRecords(days, now = new Date()) {
       if (!days.includes(name)) continue
       const h = hash(isoDate(date) + 'status')
       if (h % 13 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: 'Lagos Main', method: null })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: 'Kampala Central', method: null })
         continue
       }
       if (h % 11 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: 'Lagos Main', method: 'Approved leave' })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: 'Kampala Central', method: 'Approved leave' })
         continue
       }
       const rec = makeDay(date, h)
@@ -87,26 +87,20 @@ export function seedRecords(days, now = new Date()) {
 /* ---------------- Roster ---------------- */
 
 const PEOPLE = [
-  ['Adaeze Okafor', 'Data & Analytics', 0],
-  ['Tunde Bakare', 'Product Design', 0],
-  ['Zainab Yusuf', 'Data & Analytics', 3],
-  ['Emeka Nwosu', 'Engineering', 2],
-  ['Fatima Bello', 'Finance', 3],
-  ['Chidi Obi', 'Engineering', 1],
-  ['Aisha Mohammed', 'Product Design', 0],
-  ['Samuel Adeyemi', 'Marketing', 2],
-  ['Ngozi Eze', 'Finance', 0],
-  ['Ibrahim Sule', 'Engineering', 1],
-  ['Halima Danjuma', 'Data & Analytics', 0],
-  ['Kelechi Onu', 'Marketing', 3],
-  ['Blessing Ijeoma', 'Operations', 0],
-  ['Yusuf Aliyu', 'Operations', 2],
-  ['Amara Chukwu', 'Product Design', 0],
-  ['Segun Ojo', 'Engineering', 0],
+  ['Daniel Ssemakula', 'Data & Analytics', 0],
+  ['Brenda Namazzi', 'Product Design', 0],
+  ['Ivan Kato', 'Data & Analytics', 3],
+  ['Prossy Nalule', 'Engineering', 2],
+  ['Moses Opio', 'Finance', 3],
+  ['Ritah Apili', 'Engineering', 1],
+  ['Samuel Tumwine', 'Product Design', 0],
+  ['Faith Birungi', 'Marketing', 2],
+  ['Joel Wamala', 'Operations', 0],
+  ['Rebecca Akello', 'Engineering', 1],
 ]
 
-const FLAG = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device', '', '', '', '', '', '']
-const METHOD = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR']
+const FLAG = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device']
+const METHOD = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR']
 
 export function seedRoster() {
   return PEOPLE.map(([name, programme, statusIndex], i) => {
@@ -138,8 +132,8 @@ export const QUEUE = [
   {
     id: 'q1',
     personId: 'p5',
-    name: 'Chidi Obi',
-    initials: 'CO',
+    name: 'Ritah Apili',
+    initials: 'RA',
     issue: 'Missing check-out',
     requested: 'Fix check-out · yesterday 17:40',
     reason: 'Left site for a client visit and forgot to check out.',
@@ -147,8 +141,8 @@ export const QUEUE = [
   {
     id: 'q2',
     personId: 'p9',
-    name: 'Ibrahim Sule',
-    initials: 'IS',
+    name: 'Rebecca Akello',
+    initials: 'RA',
     issue: 'New device',
     requested: 'Approve device · Pixel 7a',
     reason: 'My old phone broke. Same person, new handset.',
@@ -156,11 +150,11 @@ export const QUEUE = [
   {
     id: 'q3',
     personId: 'p2',
-    name: 'Zainab Yusuf',
-    initials: 'ZY',
+    name: 'Ivan Kato',
+    initials: 'IK',
     issue: 'Late by 34 min',
     requested: 'Present instead of Late · today 09:04',
-    reason: 'Bus broke down. I was at my desk by 08:25 but my phone had died.',
+    reason: 'Taxi broke down. I was at my desk by 08:25 but my phone had died.',
   },
 ]
 
@@ -184,7 +178,7 @@ export const REQUESTS = [
 ]
 
 export const ADMIN_CAMPUSES = [
-  { name: 'Lagos Main', expected: 48, present: 39, late: 4, absent: 3, unaccounted: 2, display: 'online' },
-  { name: 'Abuja Annex', expected: 22, present: 18, late: 2, absent: 1, unaccounted: 1, display: 'online' },
-  { name: 'Ibadan Hub', expected: 14, present: 11, late: 1, absent: 2, unaccounted: 0, display: 'offline' },
+  { name: 'Kampala Central', expected: 48, present: 39, late: 4, absent: 3, unaccounted: 2, display: 'online' },
+  { name: 'Entebbe Innovation Hub', expected: 22, present: 18, late: 2, absent: 1, unaccounted: 1, display: 'online' },
+  { name: 'Jinja Field Campus', expected: 14, present: 11, late: 1, absent: 2, unaccounted: 0, display: 'offline' },
 ]

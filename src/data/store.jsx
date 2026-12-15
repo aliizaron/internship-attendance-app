@@ -17,6 +17,7 @@ export const ALL_ROLES = [
   'campus_admin',
   'programme_admin',
   'admin',
+  'super_admin',
   'auditor',
 ]
 
@@ -25,6 +26,7 @@ export const SUPERVISOR_ROLES = new Set([
   'campus_admin',
   'programme_admin',
   'admin',
+  'super_admin',
   'auditor',
 ])
 
@@ -56,11 +58,12 @@ export const USER = {
   name: '',
   firstName: '',
   email: '',
-  campus: 'Lagos Main',
+  campus: 'Kampala Central',
   programme: '',
   initials: 'IA',
   device: '',
   role: 'internee',
+  authority: null,
   startedAt: '',
 }
 
@@ -104,20 +107,49 @@ function deriveInitials(name = '') {
     .toUpperCase()
 }
 
-function normalizeProfile(raw) {
-  if (!raw) return USER
-  const name = raw.name || raw.fullName || raw.email?.split('@')[0] || USER.name
-  const firstName = raw.firstName || name.split(/\s+/)[0] || USER.firstName
+function normalizeAuthority(rawAuthority, role, prevAuthority = null) {
+  if (rawAuthority && typeof rawAuthority === 'object') {
+    return {
+      role: rawAuthority.role || role,
+      label: rawAuthority.label || '',
+      scope: rawAuthority.scope || '',
+      canPromoteAdmins: Boolean(rawAuthority.canPromoteAdmins),
+      canApproveEvents: Boolean(rawAuthority.canApproveEvents),
+      canCreateEvents: Boolean(rawAuthority.canCreateEvents),
+      canAuditOnly: Boolean(rawAuthority.canAuditOnly),
+      summary: rawAuthority.summary || '',
+      permissions: Array.isArray(rawAuthority.permissions) ? rawAuthority.permissions : [],
+      ...rawAuthority,
+    }
+  }
+  if (prevAuthority && (!prevAuthority.role || prevAuthority.role === role)) {
+    return prevAuthority
+  }
+  return null
+}
+
+function normalizeProfile(raw, prevProfile = null) {
+  if (!raw) return prevProfile || USER
+  const sameUser =
+    prevProfile &&
+    (!raw.id || !prevProfile.id || raw.id === prevProfile.id) &&
+    (!raw.email || !prevProfile.email || raw.email === prevProfile.email)
+  const fallback = sameUser ? prevProfile : null
+  const name = raw.name || raw.fullName || raw.email?.split('@')[0] || fallback?.name || USER.name
+  const firstName = raw.firstName || name.split(/\s+/)[0] || fallback?.firstName || USER.firstName
+  const role = raw.role || fallback?.role || 'internee'
+  const authority = normalizeAuthority(raw.authority, role, fallback?.authority || null)
   return {
     ...USER,
     ...raw,
     name,
     firstName,
     initials: raw.initials || deriveInitials(name),
-    campus: raw.campus || USER.campus,
-    programme: raw.programme || USER.programme,
-    device: raw.device || raw.deviceName || USER.device,
-    role: raw.role || 'internee',
+    campus: raw.campus || fallback?.campus || USER.campus,
+    programme: raw.programme || fallback?.programme || USER.programme,
+    device: raw.device || raw.deviceName || fallback?.device || USER.device,
+    role,
+    authority,
   }
 }
 
@@ -278,8 +310,18 @@ export function StoreProvider({ children }) {
   const applyMyState = useCallback((data) => {
     if (!data) return
     setState((s) => {
-      const profile =
-        data.profile || data.user ? normalizeProfile(data.profile || data.user) : s.profile
+      const rawProfile = data.profile || data.user || null
+      const profile = rawProfile
+        ? normalizeProfile(
+            {
+              ...rawProfile,
+              authority: rawProfile.authority || data.authority || undefined,
+            },
+            s.profile,
+          )
+        : data.authority
+          ? normalizeProfile({ ...s.profile, authority: data.authority }, s.profile)
+          : s.profile
       const days = Array.isArray(data.days)
         ? data.days
         : Array.isArray(data.schedule?.days)
@@ -703,7 +745,10 @@ export function StoreProvider({ children }) {
       authedRef.current = true
 
       if (rawUser) {
-        const profile = normalizeProfile(rawUser)
+        const profile = normalizeProfile({
+          ...rawUser,
+          authority: rawUser.authority || authResponse?.authority || undefined,
+        })
         setState((s) => ({
           ...s,
           authed: true,
@@ -724,6 +769,23 @@ export function StoreProvider({ children }) {
       }
 
       const tasks = [refreshMe(), refreshNotifications()]
+      if (!rawUser?.authority && !authResponse?.authority) {
+        tasks.push(
+          api
+            .getMe()
+            .then((me) => {
+              if (!me) return
+              const meUser = me?.user || me?.profile || me
+              const meAuthority = meUser?.authority || me?.authority
+              if (!meAuthority) return
+              setState((s) => ({
+                ...s,
+                profile: normalizeProfile({ ...s.profile, ...meUser, authority: meAuthority }, s.profile),
+              }))
+            })
+            .catch(() => {}),
+        )
+      }
       if (isSupervisorRole(nextRole)) {
         tasks.push(refreshSupervisor(nextRole))
       }
@@ -771,7 +833,10 @@ export function StoreProvider({ children }) {
           const me = await api.getMe()
           if (!active) return
           const rawUser = me?.user || me?.profile || me
-          const profile = normalizeProfile(rawUser)
+          const profile = normalizeProfile({
+            ...rawUser,
+            authority: rawUser?.authority || me?.authority || undefined,
+          })
           roleRef.current = profile.role
           authedRef.current = true
           setState((s) => ({
@@ -1025,12 +1090,21 @@ export function StoreProvider({ children }) {
     async (payload) => {
       const res = await api.updateMyProfile(payload)
       if (res?.profile || res?.user) {
-        const nextProfile = normalizeProfile(res.profile || res.user)
-        setState((s) => ({
-          ...s,
-          profile: nextProfile,
-          email: nextProfile.email || s.email,
-        }))
+        setState((s) => {
+          const rawNext = res.profile || res.user
+          const nextProfile = normalizeProfile(
+            {
+              ...rawNext,
+              authority: rawNext.authority || res.authority || undefined,
+            },
+            s.profile,
+          )
+          return {
+            ...s,
+            profile: nextProfile,
+            email: nextProfile.email || s.email,
+          }
+        })
       }
       await refreshMe()
       showToast('Profile updated')
@@ -1270,6 +1344,7 @@ export function StoreProvider({ children }) {
   const value = {
     state,
     ...state,
+    authority: state.profile?.authority || null,
     loading,
     hydrating: loading,
     now,

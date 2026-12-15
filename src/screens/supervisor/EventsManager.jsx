@@ -414,13 +414,26 @@ function normalizeEvent(ev) {
       : null
 
   const rawStaff = Array.isArray(ev.staff) ? ev.staff : Array.isArray(ev.team) ? ev.team : []
+  const rawApproval = String(ev.approvalStatus ?? ev.approval_status ?? 'approved').trim().toLowerCase()
+  const approvalStatus =
+    rawApproval === 'pending_approval' || rawApproval === 'pending'
+      ? 'pending_approval'
+      : rawApproval === 'rejected'
+        ? 'rejected'
+        : 'approved'
+  const rejectionReason = String(ev.rejectionReason ?? ev.rejection_reason ?? '').trim()
 
   return {
     ...ev,
     id: String(ev.id ?? ev.eventId ?? ev._id ?? ''),
     title: ev.title || ev.name || 'Untitled Event',
     type,
-    venue: ev.venue || ev.location || ev.campus || 'Main Venue',
+    campus: ev.campus || 'Kampala Central',
+    venue: ev.venue || ev.location || ev.campus || 'Kampala Central',
+    approvalStatus,
+    rejectionReason,
+    approvedBy: ev.approvedBy || ev.approved_by || null,
+    approvedAt: ev.approvedAt || ev.approved_at || null,
     date: startDate,
     startDate,
     endDate,
@@ -513,7 +526,7 @@ function normalizeAttendee(att) {
 
 function resolveEffectiveEventRole(ev, profile, globalRole) {
   const normGlobal = String(globalRole || 'supervisor').toLowerCase()
-  if (normGlobal === 'programme_admin' || normGlobal === 'admin') {
+  if (normGlobal === 'super_admin' || normGlobal === 'programme_admin' || normGlobal === 'admin') {
     return 'programme_admin'
   }
   if (!ev) {
@@ -546,7 +559,9 @@ function getEventPermissions(effectiveRole) {
   const isSupervisor = effectiveRole === 'event_supervisor'
   const isMarshal = effectiveRole === 'checkin_marshal'
   return {
+    role: effectiveRole,
     canManageEvent: isAdmin,
+    canEditSettings: isAdmin,
     canManageTeam: isAdmin,
     canManageAttendees: isAdmin || isSupervisor,
     canOperateDesk: isAdmin || isSupervisor || isMarshal,
@@ -709,6 +724,64 @@ function StaffRolePill({ role }) {
       }}
     >
       {meta.label}
+    </span>
+  )
+}
+
+function ApprovalStatusBadge({ status, rejectionReason, compact = false }) {
+  const norm = status === 'pending_approval' || status === 'rejected' ? status : 'approved'
+  if (norm === 'pending_approval') {
+    return (
+      <span
+        className="badge"
+        data-testid="event-approval-badge"
+        data-approval-status="pending_approval"
+        style={{
+          background: 'var(--amber-100)',
+          color: 'var(--status-late-fg)',
+          border: '1px solid rgba(201, 138, 46, 0.45)',
+          fontWeight: 600,
+        }}
+      >
+        <Icon name="clock" size={12} strokeWidth={2.1} />
+        Awaiting Admin Permission
+      </span>
+    )
+  }
+  if (norm === 'rejected') {
+    const reasonText = String(rejectionReason || '').trim()
+    return (
+      <span
+        className="badge"
+        data-testid="event-approval-badge"
+        data-approval-status="rejected"
+        title={reasonText ? `Rejected: ${reasonText}` : 'Rejected'}
+        style={{
+          background: 'var(--danger-bg)',
+          color: 'var(--danger)',
+          border: '1px solid rgba(151, 59, 59, 0.35)',
+          fontWeight: 600,
+        }}
+      >
+        <Icon name="x" size={12} strokeWidth={2.2} />
+        {reasonText && !compact ? `Rejected — ${reasonText}` : 'Rejected'}
+      </span>
+    )
+  }
+  return (
+    <span
+      className="badge"
+      data-testid="event-approval-badge"
+      data-approval-status="approved"
+      style={{
+        background: 'var(--status-present-bg)',
+        color: 'var(--status-present-fg)',
+        border: '1px solid rgba(31, 111, 74, 0.25)',
+        fontWeight: 600,
+      }}
+    >
+      <Icon name="checkCircle" size={12} strokeWidth={2.1} />
+      Approved &amp; Live
     </span>
   )
 }
@@ -924,14 +997,16 @@ function parseBulkAttendeesText(rawText, defaultTrack, customFields = []) {
   return rows
 }
 
-function createInitialForm() {
+function createInitialForm(defaultVenue = 'Kampala Central') {
   const today = todayIso()
+  const resolvedVenue =
+    typeof defaultVenue === 'string' && defaultVenue.trim() ? defaultVenue.trim() : 'Kampala Central'
   return {
     title: '',
     code: '',
     type: 'hackathon',
     durationSpan: 'single_day',
-    venue: '',
+    venue: resolvedVenue,
     startDate: today,
     endDate: today,
     startTime: '09:00',
@@ -950,15 +1025,19 @@ function createInitialForm() {
 /* ---------------- Tab 4: Isolated Event Kiosk QR ---------------- */
 
 function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
+  const isApproved = event?.approvalStatus === 'approved'
   const rotationSec = Number(event?.intervalConfig?.qrRotationSeconds) || 60
   const [tokenData, setTokenData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(isApproved)
   const [error, setError] = useState('')
   const [secondsLeft, setSecondsLeft] = useState(rotationSec)
   const effectiveRotationRef = useRef(rotationSec)
 
   const fetchToken = useCallback(async () => {
-    if (!event?.id) return
+    if (!event?.id || !isApproved) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -977,13 +1056,15 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
     } finally {
       setLoading(false)
     }
-  }, [event?.id, rotationSec])
+  }, [event?.id, isApproved, rotationSec])
 
   useEffect(() => {
+    if (!isApproved) return
     fetchToken()
-  }, [fetchToken])
+  }, [fetchToken, isApproved])
 
   useEffect(() => {
+    if (!isApproved) return undefined
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -994,7 +1075,23 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
       })
     }, 1000)
     return () => clearInterval(timer)
-  }, [fetchToken])
+  }, [fetchToken, isApproved])
+
+  if (!isApproved) {
+    return (
+      <section className="card card--flat stack stack-12" data-testid="kiosk-awaiting-approval">
+        <div className="inline-note inline-note--warn">
+          <Icon name="lock" size={16} />
+          <span>
+            Waiting for an Admin to permit this event before attendees can join or Kiosk QR can activate
+            {event?.approvalStatus === 'rejected' && event?.rejectionReason
+              ? ` (Rejected: ${event.rejectionReason})`
+              : ''}
+          </span>
+        </div>
+      </section>
+    )
+  }
 
   const qrValue =
     tokenData?.qrPayload ||
@@ -1207,6 +1304,7 @@ export function EventsManager() {
   const { queue = [] } = store
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
+  const defaultCampus = profile.campus || 'Kampala Central'
   const isGlobalAuditor = role === 'auditor'
 
   const [events, setEvents] = useState([])
@@ -1268,7 +1366,7 @@ export function EventsManager() {
 
   // Create event sheet state
   const [createOpen, setCreateOpen] = useState(false)
-  const [createForm, setCreateForm] = useState(createInitialForm)
+  const [createForm, setCreateForm] = useState(() => createInitialForm(defaultCampus))
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState('')
 
@@ -1406,6 +1504,13 @@ export function EventsManager() {
     [selectedEvent, staffList, profile, role],
   )
   const perms = useMemo(() => getEventPermissions(effectiveRole), [effectiveRole])
+  const isEventApproved = selectedEvent?.approvalStatus === 'approved'
+
+  useEffect(() => {
+    if (selectedEvent && !isEventApproved && studioTab === 'kiosk') {
+      setStudioTab('attendees')
+    }
+  }, [selectedEvent, isEventApproved, studioTab])
 
   // Mode counts, duration counts & filtered events
   const modeCounts = useMemo(() => {
@@ -1559,7 +1664,7 @@ export function EventsManager() {
   /* ---------------- Desk & Attendee Handlers ---------------- */
 
   const handleDeskCheckIn = async (attendee) => {
-    if (!selectedEvent || !perms.canOperateDesk) return
+    if (!selectedEvent || !perms.canOperateDesk || selectedEvent.approvalStatus !== 'approved') return
     setBusyAttendeeId(attendee.id)
     setNotice(null)
     try {
@@ -1594,7 +1699,7 @@ export function EventsManager() {
   }
 
   const handleDeskCheckOut = async (attendee) => {
-    if (!selectedEvent || !perms.canOperateDesk) return
+    if (!selectedEvent || !perms.canOperateDesk || selectedEvent.approvalStatus !== 'approved') return
     setBusyAttendeeId(attendee.id)
     setNotice(null)
     try {
@@ -1656,7 +1761,7 @@ export function EventsManager() {
 
   const handlePassCodeCheckIn = async (e) => {
     e.preventDefault()
-    if (!selectedEvent || !perms.canOperateDesk) return
+    if (!selectedEvent || !perms.canOperateDesk || selectedEvent.approvalStatus !== 'approved') return
     const code = passCodeInput.trim()
     if (!code) {
       notify('Enter or scan a pass code first.', 'warn')
@@ -1683,7 +1788,7 @@ export function EventsManager() {
 
   const handleWalkInCheckIn = async (e) => {
     e.preventDefault()
-    if (!selectedEvent || !perms.canOperateDesk) return
+    if (!selectedEvent || !perms.canOperateDesk || selectedEvent.approvalStatus !== 'approved') return
     const name = walkInName.trim()
     const email = walkInEmail.trim()
     if (!name) {
@@ -1770,7 +1875,9 @@ export function EventsManager() {
       }
     } else {
       if (parsedBulkPreview.length === 0) {
-        setAddAttendeeError('Paste at least one attendee line (e.g. "Adaeze Okafor, adaeze@example.com, Hacker").')
+        setAddAttendeeError(
+          'Paste at least one attendee line (e.g. "Daniel Ssemakula, daniel@example.org, Hacker").',
+        )
         return
       }
       setAddAttendeeBusy(true)
@@ -1995,7 +2102,7 @@ export function EventsManager() {
     if (isGlobalAuditor) return
     setCreateError('')
     const title = createForm.title.trim()
-    const venue = createForm.venue.trim()
+    const venue = createForm.venue.trim() || defaultCampus
     const capacity = Number(createForm.capacity)
     const startDate = createForm.startDate || todayIso()
     const isSingle = createForm.durationSpan === 'short' || createForm.durationSpan === 'single_day'
@@ -2081,13 +2188,20 @@ export function EventsManager() {
       })
       const createdEvent = normalizeEvent(created?.event || created || payload)
       setCreateOpen(false)
-      setCreateForm(createInitialForm())
+      setCreateForm(createInitialForm(defaultCampus))
       await loadEvents()
       if (createdEvent.id) {
         setSelectedEventId(createdEvent.id)
         setStudioTab('attendees')
       }
-      notify(`Created isolated event "${createdEvent.title}" (${createdEvent.joinCode || 'ready'}).`, 'info')
+      if (createdEvent.approvalStatus !== 'approved') {
+        notify(
+          `Submitted "${createdEvent.title}" (${createdEvent.joinCode || 'pending'}) — awaiting Admin permission before attendees can join or Kiosk QR activates.`,
+          'warn',
+        )
+      } else {
+        notify(`Created isolated event "${createdEvent.title}" (${createdEvent.joinCode || 'ready'}).`, 'info')
+      }
     } catch (err) {
       setCreateError(err.message || 'Could not create event.')
     } finally {
@@ -2124,7 +2238,7 @@ export function EventsManager() {
                 style={{ height: 40 }}
                 onClick={() => {
                   setCreateError('')
-                  setCreateForm(createInitialForm())
+                  setCreateForm(createInitialForm(defaultCampus))
                   setCreateOpen(true)
                 }}
               >
@@ -2249,7 +2363,7 @@ export function EventsManager() {
                   className="mt-16"
                   onClick={() => {
                     setCreateError('')
-                    setCreateForm(createInitialForm())
+                    setCreateForm(createInitialForm(defaultCampus))
                     setCreateOpen(true)
                   }}
                 >
@@ -2302,6 +2416,11 @@ export function EventsManager() {
                     <div className="row row-6" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                       <TypePill type={ev.type} />
                       <DurationPill span={ev.durationSpan} label={ev.durationLabel} />
+                      <ApprovalStatusBadge
+                        status={ev.approvalStatus}
+                        rejectionReason={ev.rejectionReason}
+                        compact
+                      />
                     </div>
                     {ev.joinCode && (
                       <span
@@ -2324,6 +2443,11 @@ export function EventsManager() {
                   <div className="strong ink" style={{ fontSize: 15, lineHeight: '21px' }}>
                     {ev.title}
                   </div>
+                  {ev.approvalStatus === 'rejected' && ev.rejectionReason && (
+                    <div className="caption mt-4" style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                      Rejection reason: {ev.rejectionReason}
+                    </div>
+                  )}
                   <div className="caption muted mt-4">{ev.venue}</div>
                   <div className="caption muted">
                     {dateRangeText} · {ev.startTime} – {ev.endTime}
@@ -2396,6 +2520,10 @@ export function EventsManager() {
                     <div className="row row-8" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
                       <TypePill type={selectedEvent.type} />
                       <DurationPill span={selectedEvent.durationSpan} label={selectedEvent.durationLabel} />
+                      <ApprovalStatusBadge
+                        status={selectedEvent.approvalStatus}
+                        rejectionReason={selectedEvent.rejectionReason}
+                      />
                       <EventRoleBadge roleKey={effectiveRole} />
                       <span
                         className="badge"
@@ -2465,13 +2593,39 @@ export function EventsManager() {
                     <Button
                       variant="primary"
                       style={{ height: 38, fontSize: 13, padding: '0 14px' }}
-                      onClick={() => setStudioTab('kiosk')}
+                      disabled={!isEventApproved}
+                      title={
+                        !isEventApproved
+                          ? 'Waiting for an Admin to permit this event before attendees can join or Kiosk QR can activate'
+                          : 'Open Dedicated Event Kiosk QR'
+                      }
+                      onClick={() => {
+                        if (isEventApproved) setStudioTab('kiosk')
+                      }}
                     >
                       <Icon name="qr" size={15} />
                       Event Kiosk QR
                     </Button>
                   </div>
                 </div>
+
+                {!isEventApproved && (
+                  <div
+                    data-testid="event-permission-gate-banner"
+                    className={`inline-note inline-note--${selectedEvent.approvalStatus === 'rejected' ? 'error' : 'warn'}`}
+                    style={{ alignItems: 'flex-start' }}
+                  >
+                    <Icon name={selectedEvent.approvalStatus === 'rejected' ? 'alert' : 'lock'} size={16} />
+                    <div className="stack stack-4">
+                      <span className="strong">
+                        Waiting for an Admin to permit this event before attendees can join or Kiosk QR can activate
+                      </span>
+                      {selectedEvent.approvalStatus === 'rejected' && selectedEvent.rejectionReason && (
+                        <span>Rejected by Admin: {selectedEvent.rejectionReason}</span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Live Capacity Bar */}
                 <div
@@ -2524,11 +2678,12 @@ export function EventsManager() {
                 {/* Studio Sub-Tabs — strictly filtered to what the current role can access */}
                 <div className="segmented" role="tablist" aria-label="Event studio sections" style={{ flexWrap: 'wrap' }}>
                   {STUDIO_TABS.filter((tab) => {
-                    if (tab.key === 'team') return selectedPerms.canManageTeam || selectedPerms.role === 'event_auditor'
-                    if (tab.key === 'settings') return selectedPerms.canEditSettings || selectedPerms.role === 'event_auditor'
-                    if (tab.key === 'kiosk') return selectedPerms.canOperateDesk
+                    if (tab.key === 'team') return perms.canManageTeam || perms.role === 'event_auditor'
+                    if (tab.key === 'settings') return perms.canEditSettings || perms.role === 'event_auditor'
+                    if (tab.key === 'kiosk') return perms.canOperateDesk
                     return true
                   }).map((tab) => {
+                    const isKioskLocked = tab.key === 'kiosk' && !isEventApproved
                     const countSuffix =
                       tab.key === 'attendees'
                         ? ` (${attendees.length})`
@@ -2542,12 +2697,26 @@ export function EventsManager() {
                         key={tab.key}
                         type="button"
                         role="tab"
+                        disabled={isKioskLocked}
+                        title={
+                          isKioskLocked
+                            ? 'Waiting for an Admin to permit this event before Kiosk QR can activate'
+                            : undefined
+                        }
                         aria-selected={studioTab === tab.key}
                         className={studioTab === tab.key ? 'is-active' : ''}
-                        onClick={() => setStudioTab(tab.key)}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                        onClick={() => {
+                          if (!isKioskLocked) setStudioTab(tab.key)
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          opacity: isKioskLocked ? 0.5 : 1,
+                          cursor: isKioskLocked ? 'not-allowed' : 'pointer',
+                        }}
                       >
-                        <Icon name={tab.icon} size={14} />
+                        <Icon name={isKioskLocked ? 'lock' : tab.icon} size={14} />
                         {tab.label}
                         {countSuffix}
                       </button>
@@ -2561,18 +2730,28 @@ export function EventsManager() {
                 <>
                   {/* Instant Desk Check-In Bar */}
                   {perms.canOperateDesk && (
-                    <section className="card card--flat stack stack-12">
+                    <section
+                      className="card card--flat stack stack-12"
+                      style={{ opacity: isEventApproved ? 1 : 0.65 }}
+                      aria-disabled={!isEventApproved}
+                    >
                       <div className="row between" style={{ gap: 10, flexWrap: 'wrap' }}>
                         <div className="row row-8" style={{ alignItems: 'center' }}>
-                          <Icon name="scan" size={16} />
+                          <Icon name={isEventApproved ? 'scan' : 'lock'} size={16} />
                           <span className="strong ink" style={{ fontSize: 14 }}>
                             Instant Desk Check-In
                           </span>
+                          {!isEventApproved && (
+                            <span className="caption muted">
+                              (Locked until Admin permits event start)
+                            </span>
+                          )}
                         </div>
                         <div className="segmented" role="tablist" aria-label="Check-in mode">
                           <button
                             type="button"
                             role="tab"
+                            disabled={!isEventApproved}
                             aria-selected={checkInTab === 'passcode'}
                             className={checkInTab === 'passcode' ? 'is-active' : ''}
                             onClick={() => setCheckInTab('passcode')}
@@ -2582,6 +2761,7 @@ export function EventsManager() {
                           <button
                             type="button"
                             role="tab"
+                            disabled={!isEventApproved}
                             aria-selected={checkInTab === 'walkin'}
                             className={checkInTab === 'walkin' ? 'is-active' : ''}
                             onClick={() => setCheckInTab('walkin')}
@@ -2598,6 +2778,7 @@ export function EventsManager() {
                             style={{ flex: '1 1 220px', height: 40 }}
                             placeholder="Scan or paste pass code (e.g. HACK-A1B2C3)"
                             value={passCodeInput}
+                            disabled={!isEventApproved}
                             onChange={(e) => setPassCodeInput(e.target.value)}
                             aria-label="Attendee pass code"
                           />
@@ -2606,6 +2787,7 @@ export function EventsManager() {
                             variant="primary"
                             style={{ height: 40, padding: '0 18px' }}
                             loading={checkInBusy}
+                            disabled={!isEventApproved}
                           >
                             <Icon name="check" size={16} />
                             Check In Pass
@@ -2618,6 +2800,7 @@ export function EventsManager() {
                             style={{ flex: '1 1 170px', height: 40 }}
                             placeholder="Guest / Hacker / Staff name *"
                             value={walkInName}
+                            disabled={!isEventApproved}
                             onChange={(e) => setWalkInName(e.target.value)}
                             aria-label="Walk-in full name"
                             required
@@ -2628,6 +2811,7 @@ export function EventsManager() {
                             style={{ flex: '1 1 180px', height: 40 }}
                             placeholder="Email (optional)"
                             value={walkInEmail}
+                            disabled={!isEventApproved}
                             onChange={(e) => setWalkInEmail(e.target.value)}
                             aria-label="Walk-in email"
                           />
@@ -2635,6 +2819,7 @@ export function EventsManager() {
                             className="select"
                             style={{ width: 132, height: 40 }}
                             value={walkInTrack}
+                            disabled={!isEventApproved}
                             onChange={(e) => setWalkInTrack(e.target.value)}
                             aria-label="Walk-in badge or track"
                           >
@@ -2649,9 +2834,13 @@ export function EventsManager() {
                             variant="primary"
                             style={{ height: 40, padding: '0 16px' }}
                             loading={checkInBusy}
-                            disabled={!selectedEvent.allowWalkIns}
+                            disabled={!isEventApproved || !selectedEvent.allowWalkIns}
                             title={
-                              !selectedEvent.allowWalkIns ? 'Walk-ins disabled for this event' : 'Check in walk-in guest'
+                              !isEventApproved
+                                ? 'Waiting for Admin permission to start event'
+                                : !selectedEvent.allowWalkIns
+                                  ? 'Walk-ins disabled for this event'
+                                  : 'Check in walk-in guest'
                             }
                           >
                             <Icon name="plus" size={16} />
@@ -2846,7 +3035,8 @@ export function EventsManager() {
                                             variant="secondary"
                                             style={{ height: 30, fontSize: 12, padding: '0 10px' }}
                                             loading={isBusy}
-                                            disabled={Boolean(busyAttendeeId && !isBusy)}
+                                            disabled={!isEventApproved || Boolean(busyAttendeeId && !isBusy)}
+                                            title={!isEventApproved ? 'Waiting for Admin permission to start event' : undefined}
                                             onClick={() => handleDeskCheckOut(att)}
                                           >
                                             <Icon name="logout" size={13} />
@@ -2857,7 +3047,8 @@ export function EventsManager() {
                                             variant="primary"
                                             style={{ height: 30, fontSize: 12, padding: '0 10px' }}
                                             loading={isBusy}
-                                            disabled={Boolean(busyAttendeeId && !isBusy)}
+                                            disabled={!isEventApproved || Boolean(busyAttendeeId && !isBusy)}
+                                            title={!isEventApproved ? 'Waiting for Admin permission to start event' : undefined}
                                             onClick={() => handleDeskCheckIn(att)}
                                           >
                                             <Icon name="check" size={13} />
@@ -3285,7 +3476,7 @@ export function EventsManager() {
                   <input
                     id="att-name"
                     className="input"
-                    placeholder="e.g. Adaeze Okafor"
+                    placeholder="e.g. Daniel Ssemakula"
                     value={singleAttendee.name}
                     onChange={(e) => setSingleAttendee((s) => ({ ...s, name: e.target.value }))}
                     required
@@ -3421,7 +3612,7 @@ export function EventsManager() {
                     className="textarea mono"
                     rows={7}
                     placeholder={
-                      'Adaeze Okafor, adaeze@example.com, Hacker, Team Pulse\nTunde Bakare, tunde@example.com, Mentor, Cloud Guild'
+                      'Daniel Ssemakula, daniel@example.org, Hacker, Team Nile\nPeter Okello, peter@example.org, Mentor, Cloud Guild'
                     }
                     value={bulkText}
                     onChange={(e) => setBulkText(e.target.value)}
@@ -3457,6 +3648,14 @@ export function EventsManager() {
           }
         >
           <form id="create-event-form" onSubmit={handleCreateEvent} className="stack stack-16">
+            {role === 'supervisor' && (
+              <div className="inline-note inline-note--info">
+                <Icon name="info" size={16} />
+                <span>
+                  New events created by a Supervisor require Admin permission to start before attendees can join or Kiosk QR activates.
+                </span>
+              </div>
+            )}
             {createError && (
               <div className="inline-note inline-note--error">
                 <Icon name="alert" size={16} />
@@ -3551,7 +3750,7 @@ export function EventsManager() {
                   <input
                     id="ev-venue"
                     className="input"
-                    placeholder="e.g. Main Auditorium, Lagos Hub"
+                    placeholder="e.g. Main Auditorium, Kampala Central"
                     value={createForm.venue}
                     onChange={(e) => setCreateForm((f) => ({ ...f, venue: e.target.value }))}
                     required

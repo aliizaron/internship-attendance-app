@@ -46,6 +46,31 @@ const ROLE_TABS = {
   ],
 }
 ROLE_TABS.admin = ROLE_TABS.programme_admin
+ROLE_TABS.super_admin = ROLE_TABS.programme_admin
+
+const AUTHORITY_BANNERS = {
+  super_admin: {
+    tone: 'inline-note--info',
+    icon: 'zap',
+    text: 'Super Admin · Full Platform Authority — Can promote users to Admin & permit event starts',
+  },
+  programme_admin: {
+    tone: 'inline-note--info',
+    icon: 'checkCircle',
+    text: 'Programme Admin · Can permit event starts & manage campuses/rules',
+  },
+  campus_admin: {
+    tone: 'inline-note--warn',
+    icon: 'info',
+    text: 'Campus Admin · Campus-scoped management & event permit',
+  },
+  auditor: {
+    tone: 'inline-note--info',
+    icon: 'lock',
+    text: 'Auditor · Read-only compliance',
+  },
+}
+AUTHORITY_BANNERS.admin = AUTHORITY_BANNERS.programme_admin
 
 /** Tabs (with role-specific labels) that the given admin role may access. */
 export function getAdminTabs(role) {
@@ -81,7 +106,8 @@ export function AdminShell({ children, access, activeTab, counts = {} }) {
   const rawUser = store.profile || store.user || {}
   const role = String(access?.role || rawUser.role || 'programme_admin').toLowerCase()
   const isAuditor = role === 'auditor'
-  const name = rawUser.name || (isAuditor ? 'Auditor' : 'Administrator')
+  const isSuperAdmin = role === 'super_admin'
+  const name = rawUser.name || (isAuditor ? 'Auditor' : isSuperAdmin ? 'Super Admin' : 'Administrator')
   const user = {
     ...rawUser,
     name,
@@ -135,11 +161,29 @@ export function AdminShell({ children, access, activeTab, counts = {} }) {
     }
   }
 
-  const shellRole = isAuditor ? 'Auditor · Read-Only' : role === 'campus_admin' ? 'Campus Admin' : 'Programme Admin'
+  const shellRole = isAuditor
+    ? 'Auditor · Read-Only'
+    : isSuperAdmin
+      ? 'Super Admin'
+      : role === 'campus_admin'
+        ? 'Campus Admin'
+        : 'Programme Admin'
+
+  const authorityBanner = AUTHORITY_BANNERS[role] || AUTHORITY_BANNERS.programme_admin
 
   return (
     <div ref={wrapRef} style={{ display: 'contents' }} onClickCapture={onClickCapture} data-testid="admin-shell">
       <DesktopShell role={shellRole} nav={nav} active={active} user={user}>
+        <div
+          className={`inline-note ${authorityBanner.tone} mb-16`}
+          role="status"
+          data-testid="authority-access-banner"
+        >
+          <Icon name={authorityBanner.icon} size={16} />
+          <div>
+            <strong>Authority & Access:</strong> {authorityBanner.text}
+          </div>
+        </div>
         {isAuditor && (
           <div className="row row-8 mb-16" data-testid="auditor-readonly-badge">
             <span

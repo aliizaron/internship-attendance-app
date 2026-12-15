@@ -748,6 +748,32 @@ function normalizeRegistration(raw, eventId, eventCode, profile) {
   }
 }
 
+function isApprovedEvent(rawOrNormalized) {
+  if (!rawOrNormalized) return false
+  const raw = rawOrNormalized.raw || rawOrNormalized
+  if (raw.approved === false) return false
+  const approvalStatus = String(
+    rawOrNormalized.approvalStatus ?? raw.approvalStatus ?? raw.approval_status ?? '',
+  )
+    .trim()
+    .toLowerCase()
+  if (approvalStatus) {
+    return approvalStatus === 'approved'
+  }
+  const status = String(raw.status ?? '')
+    .trim()
+    .toLowerCase()
+  if (
+    status === 'pending_approval' ||
+    status === 'rejected' ||
+    status === 'unapproved' ||
+    status === 'draft'
+  ) {
+    return false
+  }
+  return true
+}
+
 function normalizeEvent(raw, profile) {
   const id = String(raw.id || raw.eventId || raw._id || '')
   const code = String(raw.code || raw.eventCode || raw.joinCode || '').trim()
@@ -811,6 +837,7 @@ function normalizeEvent(raw, profile) {
   return {
     id,
     code,
+    approvalStatus: raw.approvalStatus ?? raw.approval_status ?? 'approved',
     typeKey,
     typeMeta,
     durationType,
@@ -883,7 +910,11 @@ export function Events() {
           ? res
           : res?.events || res?.items || res?.data || []
 
-        setEvents(list.map((ev) => normalizeEvent(ev, profile)))
+        setEvents(
+          list
+            .filter((ev) => isApprovedEvent(ev))
+            .map((ev) => normalizeEvent(ev, profile)),
+        )
       } catch (err) {
         setError(err?.message || 'Could not load events right now.')
       } finally {
@@ -912,6 +943,7 @@ export function Events() {
 
   const filteredEvents = useMemo(() => {
     return events.filter((ev) => {
+      if (!isApprovedEvent(ev)) return false
       if (activeFilter !== 'all' && ev.typeKey !== activeFilter) return false
       if (durationFilter !== 'all' && ev.durationType !== durationFilter) return false
       return true
@@ -954,7 +986,8 @@ export function Events() {
       const regRaw = responsePayload?.registration || responsePayload?.myRegistration || null
 
       setEvents((prev) =>
-        prev.map((ev) => {
+        prev
+          .map((ev) => {
           if (ev.id !== String(eventId)) return ev
           if (updatedRaw) {
             return normalizeEvent(
@@ -998,7 +1031,8 @@ export function Events() {
                 : ev.registeredCount,
             registration: nextReg,
           }
-        }),
+        })
+          .filter((ev) => isApprovedEvent(ev)),
       )
     },
     [profile],
@@ -1216,7 +1250,7 @@ export function Events() {
     e?.preventDefault()
     const cleanCode = walkInCode.trim().toUpperCase()
     if (!cleanCode) {
-      showToast('Enter an event code (e.g. HACK26)')
+      showToast('Enter an event code (e.g. KLA-HACK26)')
       return
     }
     if (walkInBusy) return
@@ -1566,7 +1600,7 @@ export function Events() {
               className="input mono"
               value={walkInCode}
               onChange={(e) => setWalkInCode(e.target.value.toUpperCase())}
-              placeholder="e.g. HACK26"
+              placeholder="e.g. KLA-HACK26"
               aria-label="Walk-in event code"
               autoCapitalize="characters"
               autoCorrect="off"

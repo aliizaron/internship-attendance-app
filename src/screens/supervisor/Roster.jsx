@@ -21,7 +21,7 @@ const NAV = [
   { to: '/supervisor/display', label: 'Display', icon: 'monitor', match: ['/supervisor/display'] },
 ]
 
-const CAMPUSES = ['All campuses', 'Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+const CAMPUSES = ['All campuses', 'Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
 const STATUSES = ['All', 'Present', 'Late', 'Excused', 'Half-day', 'Absent']
 
 const MANUAL_REASONS = [
@@ -66,6 +66,7 @@ function BellIcon({ size = 18 }) {
 }
 
 function roleLabel(role) {
+  if (role === 'super_admin') return 'Super Admin'
   if (role === 'programme_admin') return 'Programme Admin'
   if (role === 'campus_admin') return 'Campus Admin'
   if (role === 'auditor') return 'Auditor (Read-Only)'
@@ -151,7 +152,7 @@ export function SupervisorShell({ children, queueCount, active }) {
     ...rawUser,
     name,
     initials: rawUser.initials || initialsFor(name),
-    campus: rawUser.campus || 'Lagos Main',
+    campus: rawUser.campus || 'Kampala Central',
     role,
   }
 
@@ -222,7 +223,7 @@ export function SupervisorShell({ children, queueCount, active }) {
         className="row between mb-16"
         style={{ gap: 12, flexWrap: 'wrap', paddingBottom: 10, borderBottom: '1px solid var(--line)' }}
       >
-        <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+        <div className="row row-8" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
           {role === 'auditor' ? (
             <span
               className="badge badge--held"
@@ -232,9 +233,24 @@ export function SupervisorShell({ children, queueCount, active }) {
               Read-Only Auditor
             </span>
           ) : (
-            <span className="caption muted">
-              Signed in as <strong className="ink">{roleLabel(role)}</strong> · {user.campus}
-            </span>
+            <>
+              <span
+                data-testid="supervisor-authority-banner"
+                className="badge"
+                style={{
+                  background: 'var(--teal-100)',
+                  color: 'var(--teal-600)',
+                  border: '1px solid rgba(14, 77, 92, 0.25)',
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  gap: 6,
+                }}
+              >
+                <Icon name="calendar" size={12} strokeWidth={2.1} />
+                <span>Supervisor · Session &amp; Event Organizer (New events require Admin permission to start)</span>
+              </span>
+              <span className="caption muted">{user.campus}</span>
+            </>
           )}
           {store.sseConnected && (
             <span
@@ -264,27 +280,29 @@ export function SupervisorShell({ children, queueCount, active }) {
           )}
         </div>
 
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={() => setNotifOpen(true)}
-          aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
-          style={{ height: 34, padding: '0 12px', fontSize: 13 }}
-        >
-          <BellIcon size={15} />
-          <span>Notifications</span>
-          {unreadCount > 0 && <CountBadge danger>{unreadCount}</CountBadge>}
-        </button>
+        <div className="row row-8" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => setNotifOpen(true)}
+            aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+            style={{ height: 34, padding: '0 12px', fontSize: 13 }}
+          >
+            <BellIcon size={15} />
+            <span>Notifications</span>
+            {unreadCount > 0 && <CountBadge danger>{unreadCount}</CountBadge>}
+          </button>
 
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={() => store.logout()}
-          style={{ height: 34, padding: '0 12px', fontSize: 13 }}
-        >
-          <Icon name="logout" size={15} />
-          <span>Sign out</span>
-        </button>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => store.logout()}
+            style={{ height: 34, padding: '0 12px', fontSize: 13 }}
+          >
+            <Icon name="logout" size={15} />
+            <span>Sign out</span>
+          </button>
+        </div>
       </div>
 
       {children}
@@ -362,7 +380,7 @@ export function Roster() {
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
   const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Lagos Main'
+  const lockedCampus = profile.campus || 'Kampala Central'
 
   const [query, setQuery] = useState('')
   const [campusFilter, setCampusFilter] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
@@ -447,7 +465,7 @@ export function Roster() {
   const campusRoster = useMemo(
     () =>
       roster.filter(
-        (p) => effectiveCampus === 'All campuses' || (p.campus || 'Lagos Main') === effectiveCampus,
+        (p) => effectiveCampus === 'All campuses' || (p.campus || 'Kampala Central') === effectiveCampus,
       ),
     [roster, effectiveCampus],
   )
@@ -465,7 +483,7 @@ export function Roster() {
   const campusQueue = useMemo(
     () =>
       queue.filter(
-        (q) => effectiveCampus === 'All campuses' || (q.campus || 'Lagos Main') === effectiveCampus,
+        (q) => effectiveCampus === 'All campuses' || (q.campus || 'Kampala Central') === effectiveCampus,
       ),
     [queue, effectiveCampus],
   )
@@ -536,7 +554,7 @@ export function Roster() {
       const csv = toCsv(rows, [
         { label: 'Name', value: (r) => r.name },
         { label: 'Programme', value: (r) => r.programme },
-        { label: 'Campus', value: (r) => r.campus || 'Lagos Main' },
+        { label: 'Campus', value: (r) => r.campus || 'Kampala Central' },
         { label: 'Status', value: (r) => r.status },
         { label: 'In', value: (r) => r.in },
         { label: 'Out', value: (r) => r.out },

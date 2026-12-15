@@ -9,14 +9,58 @@ import { t } from '../../lib/i18n.js'
 const GIS_SCRIPT_ID = 'google-identity-services'
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 
-const CAMPUS_OPTIONS = ['Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+const CAMPUS_OPTIONS = ['Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
 
 const ACCOUNT_TYPES = [
   { value: 'internee', label: 'Attendee / Internee' },
   { value: 'supervisor', label: 'Event Organizer / Supervisor' },
 ]
 
-const ADMIN_LANDING_ROLES = new Set(['admin', 'programme_admin', 'campus_admin', 'auditor'])
+const ADMIN_LANDING_ROLES = new Set([
+  'super_admin',
+  'admin',
+  'programme_admin',
+  'campus_admin',
+  'auditor',
+])
+
+const ROLE_AUTHORITY_GUIDE = [
+  {
+    role: 'Super Admin',
+    email: 'superadmin@ias.org',
+    access: 'Full platform + promote Admins + permit events',
+    tone: 'var(--teal-600)',
+    bg: 'var(--teal-100)',
+  },
+  {
+    role: 'Programme Admin / Campus Admin',
+    email: 'admin@ias.org',
+    access: 'Permit events + manage campuses/users',
+    tone: 'var(--ink-800)',
+    bg: '#eef1f3',
+  },
+  {
+    role: 'Supervisor',
+    email: 'supervisor@ias.org',
+    access: 'Run sessions & propose events',
+    tone: 'var(--amber-600)',
+    bg: 'var(--amber-100)',
+  },
+  {
+    role: 'Auditor',
+    email: 'auditor@ias.org',
+    access: 'Read-only compliance & audit logs',
+    tone: 'var(--slate-700)',
+    bg: '#eef1f3',
+  },
+  {
+    role: 'Attendee',
+    email: 'attendee@ias.org',
+    access: 'Check-in, logbook & approved events',
+    tone: 'var(--status-present-fg)',
+    bg: 'var(--status-present-bg)',
+  },
+]
 
 function GoogleIcon() {
   return (
@@ -98,6 +142,8 @@ export function Login() {
   const [regRole, setRegRole] = useState('internee')
   const [regError, setRegError] = useState('')
   const [regBusy, setRegBusy] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(true)
+  const emailInputRef = useRef(null)
 
   const googleClientId =
     authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
@@ -309,6 +355,7 @@ export function Login() {
             <form className="stack stack-16" onSubmit={submitSignIn}>
               <Field label={t('auth.emailLabel')} id="email" error={error}>
                 <input
+                  ref={emailInputRef}
                   id="email"
                   className="input"
                   type="email"
@@ -316,7 +363,7 @@ export function Login() {
                   autoComplete="email"
                   autoCapitalize="none"
                   spellCheck="false"
-                  placeholder="you@organization.com"
+                  placeholder="name@organization.org"
                   value={email}
                   aria-invalid={error ? 'true' : undefined}
                   onChange={(e) => {
@@ -347,7 +394,7 @@ export function Login() {
                   className="input"
                   type="text"
                   autoComplete="name"
-                  placeholder="Your full name"
+                  placeholder="e.g. Daniel Ssemakula"
                   value={regName}
                   required
                   onChange={(e) => {
@@ -366,7 +413,7 @@ export function Login() {
                   autoComplete="email"
                   autoCapitalize="none"
                   spellCheck="false"
-                  placeholder="you@organization.com"
+                  placeholder="name@organization.org"
                   value={regEmail}
                   required
                   onChange={(e) => {
@@ -383,7 +430,7 @@ export function Login() {
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="+234 800 000 0000"
+                  placeholder="e.g. +256 700 000 000"
                   value={regPhone}
                   onChange={(e) => {
                     setRegPhone(e.target.value)
@@ -438,6 +485,134 @@ export function Login() {
             </form>
           </>
         )}
+
+        <section
+          aria-label="Roles & Authority Guide"
+          data-testid="roles-authority-guide"
+          style={{
+            marginTop: 8,
+            background: 'var(--surface-card)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            boxShadow: 'var(--shadow-1)',
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            aria-expanded={guideOpen}
+            onClick={() => setGuideOpen((v) => !v)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '12px 14px',
+              background: 'transparent',
+              border: 0,
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            <span className="row row-8" style={{ alignItems: 'center' }}>
+              <Icon name="lock" size={15} />
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-900)' }}>
+                Roles &amp; Authority Guide
+              </span>
+            </span>
+            <span
+              className="row row-4 caption muted"
+              style={{ alignItems: 'center', fontSize: 12 }}
+            >
+              <span>{guideOpen ? 'Hide' : 'Show'}</span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  transform: guideOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 160ms ease',
+                }}
+              >
+                <Icon name="chevronDown" size={15} />
+              </span>
+            </span>
+          </button>
+
+          {guideOpen && (
+            <div
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                padding: '10px 14px 12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <p className="caption muted" style={{ margin: 0, lineHeight: '17px' }}>
+                Each account opens its dedicated portal. Click any system email below to fill Sign In:
+              </p>
+              {ROLE_AUTHORITY_GUIDE.map((item) => (
+                <div
+                  key={item.email}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--paper)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div
+                    className="row between"
+                    style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '2px 8px',
+                        borderRadius: 'var(--radius-full)',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: item.tone,
+                        background: item.bg,
+                      }}
+                    >
+                      {item.role}
+                    </span>
+                    <button
+                      type="button"
+                      className="mono"
+                      onClick={() => {
+                        setMode('signin')
+                        setEmail(item.email)
+                        setError('')
+                        setTimeout(() => emailInputRef.current?.focus(), 0)
+                      }}
+                      title={`Use ${item.email}`}
+                      style={{
+                        fontSize: 11.5,
+                        color: 'var(--teal-600)',
+                        background: 'var(--white)',
+                        border: '1px solid var(--line-strong)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '2px 7px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {item.email}
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 12, lineHeight: '17px', color: 'var(--text-secondary)' }}>
+                    {item.access}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       <div className="auth__foot stack stack-8" style={{ alignItems: 'center' }}>
@@ -537,7 +712,7 @@ function GoogleEmailModal({ onClose, onSignedIn }) {
             autoComplete="email"
             autoCapitalize="none"
             spellCheck="false"
-            placeholder="you@organization.com"
+            placeholder="name@organization.org"
             value={gEmail}
             aria-invalid={error ? 'true' : undefined}
             onChange={(e) => {
@@ -553,7 +728,7 @@ function GoogleEmailModal({ onClose, onSignedIn }) {
             className="input"
             type="text"
             autoComplete="name"
-            placeholder="Your full name"
+            placeholder="e.g. Daniel Ssemakula"
             value={gName}
             onChange={(e) => setGName(e.target.value)}
           />

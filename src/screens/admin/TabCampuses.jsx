@@ -13,7 +13,7 @@ import {
   updateCampusRecord,
 } from './adminApi.js'
 
-const TIMEZONES = ['Africa/Lagos', 'Africa/Accra', 'Africa/Nairobi', 'UTC', 'Europe/London']
+const TIMEZONES = ['Africa/Kampala', 'Africa/Nairobi', 'Africa/Lagos', 'Africa/Accra', 'UTC', 'Europe/London']
 
 function parseImportInput(rawText) {
   const trimmed = String(rawText || '').trim()
@@ -69,7 +69,7 @@ export function TabCampuses({
   const [campusForm, setCampusForm] = useState({
     name: '',
     code: '',
-    timezone: 'Africa/Lagos',
+    timezone: 'Africa/Kampala',
     address: '',
     minDaysPerWeek: 2,
     crossMidnight: false,
@@ -115,7 +115,7 @@ export function TabCampuses({
     setCampusForm({
       name: '',
       code: '',
-      timezone: 'Africa/Lagos',
+      timezone: 'Africa/Kampala',
       address: '',
       minDaysPerWeek: 2,
       crossMidnight: false,
@@ -129,7 +129,7 @@ export function TabCampuses({
     setCampusForm({
       name: c.name || '',
       code: c.code || c.slug || '',
-      timezone: c.timezone || 'Africa/Lagos',
+      timezone: c.timezone || 'Africa/Kampala',
       address: c.address || c.entrance || '',
       minDaysPerWeek: c.minDaysPerWeek ?? 2,
       crossMidnight: Boolean(c.crossMidnight),
@@ -421,7 +421,7 @@ export function TabCampuses({
                         <div className="caption muted">{c.address || c.entrance || '—'}</div>
                       </td>
                       <td className="mono-sm">{c.code || (c.slug || '').toUpperCase()}</td>
-                      <td className="mono-sm muted">{c.timezone || 'Africa/Lagos'}</td>
+                      <td className="mono-sm muted">{c.timezone || 'Africa/Kampala'}</td>
                       <td className="num">{c.minDaysPerWeek ?? 2}</td>
                       <td>
                         <Badge status={c.crossMidnight ? 'late' : 'manual'}>
@@ -623,7 +623,7 @@ export function TabCampuses({
                   <input
                     id="camp-name"
                     className="input"
-                    placeholder="e.g. Lagos Main"
+                    placeholder="e.g. Kampala Central"
                     value={campusForm.name}
                     onChange={(e) => setCampusForm((f) => ({ ...f, name: e.target.value }))}
                   />
@@ -634,7 +634,7 @@ export function TabCampuses({
                   <input
                     id="camp-code"
                     className="input mono-sm"
-                    placeholder="LOS-01"
+                    placeholder="KLA-01"
                     value={campusForm.code}
                     onChange={(e) => setCampusForm((f) => ({ ...f, code: e.target.value }))}
                   />
@@ -646,7 +646,7 @@ export function TabCampuses({
               <input
                 id="camp-addr"
                 className="input"
-                placeholder="Main entrance, Victoria Island"
+                placeholder="Main entrance, Kampala Central"
                 value={campusForm.address}
                 onChange={(e) => setCampusForm((f) => ({ ...f, address: e.target.value }))}
               />

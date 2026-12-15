@@ -23,6 +23,7 @@ import {
   isCampusScopedRole,
   isHolidayOnDate,
   isProgrammeAdminRole,
+  isSuperAdminRole,
   isoDate,
   loadDb,
   minutesOf,
@@ -165,7 +166,7 @@ function provisionUser(
     email,
     name,
     role = 'internee',
-    campusName = 'Lagos Main',
+    campusName = 'Kampala Central',
     programme = 'Data & Analytics',
     phone = null,
     studentRef = null,
@@ -216,8 +217,8 @@ function provisionUser(
     firstName: displayName.split(/\s+/)[0] || displayName,
     initials,
     role: resolvedRole,
-    campus: campusObj ? campusObj.name : 'Lagos Main',
-    campusId: campusObj ? campusObj.slug : 'lagos-main',
+    campus: campusObj ? campusObj.name : 'Kampala Central',
+    campusId: campusObj ? campusObj.slug : 'kampala-central',
     programme,
     phone: phone || null,
     studentRef:
@@ -393,7 +394,11 @@ function requireRole(...roles) {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required' })
     }
-    if (!normalizedAllowed.has(normalizeRole(req.user.role))) {
+    const userNorm = normalizeRole(req.user.role)
+    const allowed =
+      normalizedAllowed.has(userNorm) ||
+      (userNorm === 'super_admin' && normalizedAllowed.has('programme_admin'))
+    if (!allowed) {
       return res.status(403).json({ error: `Requires ${roles.join(' or ')} role` })
     }
     next()
@@ -406,7 +411,7 @@ function resolveScopedCampus(db, req, requestedCampusRef = null) {
 
   if (isCampusScopedRole(req.user.role)) {
     const ownCampus = resolveCampus(db, req.user.campusId || req.user.campus)
-    const ownSlug = ownCampus?.slug || req.user.campusId || 'lagos-main'
+    const ownSlug = ownCampus?.slug || req.user.campusId || 'kampala-central'
     if (!isAll) {
       const requested = resolveCampus(db, raw)
       if (!requested || requested.slug !== ownSlug) {
@@ -836,7 +841,7 @@ export function createApp() {
         ? 'internee'
         : String(role).trim().toLowerCase()
     if (rawRole !== 'internee' && rawRole !== 'supervisor') {
-      const isPrivileged = ['programme_admin', 'admin', 'campus_admin', 'auditor', 'kiosk'].includes(
+      const isPrivileged = ['super_admin', 'programme_admin', 'admin', 'campus_admin', 'auditor', 'kiosk'].includes(
         rawRole,
       )
       return res.status(isPrivileged ? 403 : 400).json({
@@ -848,7 +853,7 @@ export function createApp() {
 
     const normalizedEmail = normalizeEmail(email)
     const campusRef =
-      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Lagos Main'
+      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Kampala Central'
     const cleanPhone = phone != null && String(phone).trim() ? String(phone).trim() : null
     const cleanProgramme =
       programme != null && String(programme).trim()
@@ -1191,7 +1196,7 @@ export function createApp() {
         return res.status(403).json({ error: 'Account is disabled' })
       }
       const norm = normalizeRole(user.role)
-      if (['kiosk', 'supervisor', 'campus_admin', 'programme_admin', 'auditor'].includes(norm)) {
+      if (['kiosk', 'supervisor', 'campus_admin', 'programme_admin', 'super_admin', 'auditor'].includes(norm)) {
         req.user = user
         return next()
       }
@@ -1202,7 +1207,7 @@ export function createApp() {
   }
 
   app.get('/api/kiosk/token', authenticateKioskOrUser, async (req, res) => {
-    const site = String(req.query.site || req.kioskAuth?.campusSlug || req.user?.campusId || 'lagos-main')
+    const site = String(req.query.site || req.kioskAuth?.campusSlug || req.user?.campusId || 'kampala-central')
     const forceNew = req.query.forceNew === 'true'
     const host = req.get('host') || 'attendance.ias.example'
 
@@ -1216,7 +1221,7 @@ export function createApp() {
   })
 
   app.post('/api/kiosk/heartbeat', authenticateKioskOrUser, async (req, res) => {
-    const { site = 'lagos-main', status = 'online' } = req.body || {}
+    const { site = 'kampala-central', status = 'online' } = req.body || {}
     if (req.user && normalizeRole(req.user.role) === 'auditor') {
       return res.status(403).json({ error: 'Auditor role is strictly read-only.' })
     }
@@ -1404,7 +1409,7 @@ export function createApp() {
         }
       }
 
-      const siteSlug = tokenCampus?.slug || userCampus?.slug || 'lagos-main'
+      const siteSlug = tokenCampus?.slug || userCampus?.slug || 'kampala-central'
       const cfg = getEffectiveConfig(db, siteSlug)
       const session = getOrCreateSession(db, siteSlug, eventDateISO, now)
 
@@ -1633,7 +1638,7 @@ export function createApp() {
       }
 
       // 7. Append immutable check_event + evaluate hold
-      const campusName = verification.campusName || user.campus || 'Lagos Main'
+      const campusName = verification.campusName || user.campus || 'Kampala Central'
       const shouldHold = riskScore >= 60 || isNewDevice || isOfflineDelayed
 
       if (!Array.isArray(db.checkEvents)) db.checkEvents = []
@@ -1927,7 +1932,7 @@ export function createApp() {
     if (result.idempotentReplay) {
       res.setHeader('X-Idempotent-Replay', 'true')
     } else if (result.status === 200 || result.status === 202) {
-      const scanCampusId = result.body?.checkEvent?.site || req.user.campusId || 'lagos-main'
+      const scanCampusId = result.body?.checkEvent?.site || req.user.campusId || 'kampala-central'
       broadcastEvent(
         'attendance.scan',
         {
@@ -2004,7 +2009,7 @@ export function createApp() {
       const scope = resolveScopedCampus(db, req, site || campus || null)
       if (scope.error) return scope
 
-      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'lagos-main'
+      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'kampala-central'
       const session = getOrCreateSession(db, targetSlug, todayISO, now)
       const requestedState = ['Open', 'Late window', 'Check-out'].includes(state) ? state : 'Open'
 
@@ -2048,7 +2053,7 @@ export function createApp() {
       const scope = resolveScopedCampus(db, req, site || campus || null)
       if (scope.error) return scope
 
-      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'lagos-main'
+      const targetSlug = scope.campusSlug || req.user.campusId || db.campuses[0]?.slug || 'kampala-central'
       const session = getOrCreateSession(db, targetSlug, todayISO, now)
       const cleanReason = String(reason).trim()
 
@@ -2337,7 +2342,7 @@ export function createApp() {
     const cfg = getEffectiveConfig(db, user.campusId)
     const pendingSchedule =
       user.pendingSchedule || scheduleVersions.find((v) => v.status === 'Selected') || null
-    const session = getOrCreateSession(db, user.campusId || 'lagos-main', todayISO, now)
+    const session = getOrCreateSession(db, user.campusId || 'kampala-central', todayISO, now)
     const holiday = isHolidayOnDate(db, todayISO, user.campusId)
 
     res.json({
@@ -3137,8 +3142,8 @@ export function createApp() {
         queueId: item.id,
         personId: item.personId,
         userId: item.userId || targetUser?.id || null,
-        campus: item.campus || targetUser?.campus || 'Lagos Main',
-        campusId: item.campusId || targetUser?.campusId || 'lagos-main',
+        campus: item.campus || targetUser?.campus || 'Kampala Central',
+        campusId: item.campusId || targetUser?.campusId || 'kampala-central',
         requestId: item.requestId || null,
         approve,
         reason: String(reason).trim(),
@@ -3244,7 +3249,7 @@ export function createApp() {
                 in: item.atTime,
                 out: null,
                 status: late ? 'late' : 'present',
-                campus: targetUser.campus || 'Lagos Main',
+                campus: targetUser.campus || 'Kampala Central',
                 method: 'QR scan',
                 note: decision.reason,
               }
@@ -3300,7 +3305,7 @@ export function createApp() {
               in: atTime,
               out: idx >= 0 ? recs[idx].out : null,
               status: late ? 'late' : 'present',
-              campus: targetUser.campus || 'Lagos Main',
+              campus: targetUser.campus || 'Kampala Central',
               method: 'Offline sync',
               note: decision.reason,
             }
@@ -3359,7 +3364,7 @@ export function createApp() {
                   in: null,
                   out: null,
                   status: 'excused',
-                  campus: targetUser.campus || 'Lagos Main',
+                  campus: targetUser.campus || 'Kampala Central',
                   method: 'Approved leave',
                   note: decision.reason,
                 }
@@ -3369,7 +3374,7 @@ export function createApp() {
                   in: prevRec?.in || '08:00',
                   out: correctedTime || item.correctedOut || '17:00',
                   status: prevRec?.status === 'absent' ? 'present' : prevRec?.status || 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Lagos Main',
+                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central',
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3379,7 +3384,7 @@ export function createApp() {
                   in: correctedTime || item.correctedIn || prevRec?.in || '08:00',
                   out: prevRec?.out || null,
                   status: 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Lagos Main',
+                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central',
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3585,7 +3590,7 @@ export function createApp() {
           }
         }
 
-        const campus = body.campus || intern.campus || 'Lagos Main'
+        const campus = body.campus || intern.campus || 'Kampala Central'
         const record = {
           date,
           in: status === 'absent' || status === 'excused' ? null : inTime,
@@ -4230,7 +4235,7 @@ export function createApp() {
           supervisors: users.filter((u) => u.role === 'supervisor').length,
           campusAdmins: users.filter((u) => u.role === 'campus_admin').length,
           programmeAdmins: users.filter((u) => isProgrammeAdminRole(u.role)).length,
-          admins: users.filter((u) => ['campus_admin', 'programme_admin'].includes(normalizeRole(u.role))).length,
+          admins: users.filter((u) => ['campus_admin', 'programme_admin', 'super_admin'].includes(normalizeRole(u.role))).length,
           auditors: users.filter((u) => u.role === 'auditor').length,
           campuses: campuses.length,
           onlineDisplays,
@@ -4438,7 +4443,7 @@ export function createApp() {
       code = null,
       entrance = 'Main entrance',
       address = '',
-      timezone = 'Africa/Lagos',
+      timezone = 'Africa/Kampala',
       minDaysPerWeek = 2,
       crossMidnight = false,
       geofence = null,
@@ -4465,7 +4470,7 @@ export function createApp() {
         entrance: String(entrance || address || 'Main entrance').trim(),
         address: String(address || '').trim(),
         display: 'online',
-        timezone: String(timezone || 'Africa/Lagos'),
+        timezone: String(timezone || 'Africa/Kampala'),
         minDaysPerWeek: Number(minDaysPerWeek) || 2,
         crossMidnight: Boolean(crossMidnight),
         geofence: normalizeGeofenceConfig(geofence, cleanSlug),
@@ -5012,7 +5017,7 @@ export function createApp() {
         name,
         email,
         role = 'internee',
-        campus = 'Lagos Main',
+        campus = 'Kampala Central',
         programme = 'Data & Analytics',
         days,
         phone = null,
@@ -5029,9 +5034,13 @@ export function createApp() {
       if (!VALID_ROLES.includes(role)) {
         return res.status(400).json({ error: `Role must be one of: ${VALID_ROLES.join(', ')}` })
       }
+      const ADMIN_PROTECTED_ROLES = new Set(['super_admin', 'programme_admin', 'admin', 'campus_admin'])
+      if (ADMIN_PROTECTED_ROLES.has(role) && !isSuperAdminRole(req.user.role)) {
+        return res.status(403).json({ error: 'Only a Super Admin can grant or modify Admin roles.' })
+      }
       if (
         isCampusScopedRole(req.user.role) &&
-        ['programme_admin', 'auditor'].includes(normalizeRole(role))
+        ['programme_admin', 'super_admin', 'auditor'].includes(normalizeRole(role))
       ) {
         return res.status(403).json({ error: 'Campus Admins cannot create Programme Admin or Auditor accounts.' })
       }
@@ -5111,10 +5120,19 @@ export function createApp() {
         const scopeErr = assertTargetCampusAccess(db, req, user.campusId)
         if (scopeErr) return scopeErr
 
+        const ADMIN_PROTECTED_ROLES = new Set(['super_admin', 'programme_admin', 'admin', 'campus_admin'])
+        if (
+          role !== undefined &&
+          role !== user.role &&
+          (ADMIN_PROTECTED_ROLES.has(role) || ADMIN_PROTECTED_ROLES.has(user.role)) &&
+          !isSuperAdminRole(req.user.role)
+        ) {
+          return { errorStatus: 403, error: 'Only a Super Admin can grant or modify Admin roles.' }
+        }
         if (
           role !== undefined &&
           isCampusScopedRole(req.user.role) &&
-          ['programme_admin', 'auditor'].includes(normalizeRole(role))
+          ['programme_admin', 'super_admin', 'auditor'].includes(normalizeRole(role))
         ) {
           return { errorStatus: 403, error: 'Campus Admins cannot assign Programme Admin or Auditor roles.' }
         }
@@ -5312,7 +5330,7 @@ export function createApp() {
           userId: qItem.userId,
           name: qItem.name,
           campus: qItem.campus,
-          campusId: qItem.campusId || resolveCampus(db, qItem.campus)?.slug || 'lagos-main',
+          campusId: qItem.campusId || resolveCampus(db, qItem.campus)?.slug || 'kampala-central',
           severity: Number(qItem.riskScore || 0) >= 60 ? 'high' : 'medium',
           riskScore: Number(qItem.riskScore || req.body?.riskScore || 40),
           flags: Array.isArray(qItem.flags) ? qItem.flags : req.body?.flags || [qItem.category],
@@ -5697,6 +5715,7 @@ export function createApp() {
     requireAuth,
     requireRole,
     appendAuditLog,
+    addNotification,
     broadcastEvent,
   })
 

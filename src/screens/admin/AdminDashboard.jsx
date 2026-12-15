@@ -15,6 +15,7 @@ import {
   fetchCohorts,
   fetchFlags,
   fetchHolidays,
+  fetchPendingEvents,
   fetchRestoreDrills,
   getAdminAccess,
   matchesCampusScope,
@@ -48,6 +49,7 @@ export function AdminDashboard() {
   const [flagsData, setFlagsData] = useState(null)
   const [auditData, setAuditData] = useState(null)
   const [drillsData, setDrillsData] = useState(null)
+  const [eventsData, setEventsData] = useState([])
 
   const loadAll = useCallback(async () => {
     setLoading(true)
@@ -61,9 +63,10 @@ export function AdminDashboard() {
       fetchFlags(undefined, store),
       fetchAuditLog({ limit: 300 }, store),
       fetchRestoreDrills(store),
+      fetchPendingEvents(store),
     ])
 
-    const [ovR, metR, setR, camR, cohR, holR, flgR, audR, drlR] = results
+    const [ovR, metR, setR, camR, cohR, holR, flgR, audR, drlR, evtR] = results
 
     if (ovR.status === 'fulfilled' && ovR.value) {
       setOverview(ovR.value)
@@ -92,6 +95,9 @@ export function AdminDashboard() {
     }
     if (drlR.status === 'fulfilled' && drlR.value) {
       setDrillsData(Array.isArray(drlR.value) ? drlR.value : drlR.value.drills || drlR.value.restoreDrills || drlR.value.items || null)
+    }
+    if (evtR.status === 'fulfilled' && Array.isArray(evtR.value)) {
+      setEventsData(evtR.value)
     }
 
     setLoading(false)
@@ -161,7 +167,7 @@ export function AdminDashboard() {
           name: p.name,
           email: `${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@example.com`,
           role: 'internee',
-          campus: p.campus || 'Lagos Main',
+          campus: p.campus || 'Kampala Central',
           programme: p.programme,
           status: 'active',
           device: p.flag === 'device' ? 'Pending handset' : 'Pixel 7a',
@@ -315,6 +321,10 @@ export function AdminDashboard() {
           metrics={metrics}
           overview={overview}
           silenceThresholdMinutes={Number(settings.kioskSilenceAlertMinutes) || 5}
+          events={eventsData}
+          access={access}
+          store={store}
+          onReload={loadAll}
         />
       )}
 

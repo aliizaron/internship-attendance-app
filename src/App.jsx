@@ -53,7 +53,7 @@ function Screens() {
 
   const isInternee = role === 'internee'
   const isSupervisorOnly = role === 'supervisor'
-  const isAdminRole = ['campus_admin', 'programme_admin', 'admin', 'auditor'].includes(role)
+  const isAdminRole = ['super_admin', 'campus_admin', 'programme_admin', 'admin', 'auditor'].includes(role)
 
   useEffect(() => {
     if (loading) return

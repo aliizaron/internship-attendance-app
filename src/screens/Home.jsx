@@ -536,6 +536,26 @@ export function Home() {
           <div className="caption muted mono">
             {now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
           </div>
+          <div
+            data-testid="home-role-authority-chip"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              marginTop: 6,
+              padding: '3px 9px',
+              borderRadius: 'var(--radius-full)',
+              background: 'var(--teal-100)',
+              color: 'var(--teal-600)',
+              border: '1px solid rgba(14, 77, 92, 0.18)',
+              fontSize: 11,
+              fontWeight: 600,
+              lineHeight: '15px',
+            }}
+          >
+            <Icon name="lock" size={11} />
+            <span>Attendee · Check-in, Logbook &amp; Approved Events</span>
+          </div>
         </div>
         <div className="row row-8">
           <button
