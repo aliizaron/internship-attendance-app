@@ -203,9 +203,9 @@ export function PhoneShell({ children, nav = true }) {
 
 const NAV = [
   { to: '/home', label: 'Home', icon: 'home' },
-  { to: '/history', label: 'History', icon: 'history' },
+  { to: '/logbook', label: 'Logbook', icon: 'pen' },
   { to: '/scan', label: '', icon: 'scan', fab: true },
-  { to: '/schedule', label: 'Days', icon: 'calendar' },
+  { to: '/events', label: 'Events', icon: 'calendar' },
   { to: '/requests', label: 'Requests', icon: 'inbox' },
 ]
 

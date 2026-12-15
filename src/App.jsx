@@ -12,17 +12,23 @@ import { Result } from './screens/Result.jsx'
 import { History } from './screens/History.jsx'
 import { Requests } from './screens/Requests.jsx'
 import { Profile } from './screens/Profile.jsx'
+import { Logbook } from './screens/Logbook.jsx'
+import { Events } from './screens/Events.jsx'
+import { VerifyCert } from './screens/VerifyCert.jsx'
 import { Roster } from './screens/supervisor/Roster.jsx'
 import { Exceptions } from './screens/supervisor/Exceptions.jsx'
 import { Reports } from './screens/supervisor/Reports.jsx'
 import { DisplayHealth } from './screens/supervisor/DisplayHealth.jsx'
 import { Person } from './screens/supervisor/Person.jsx'
+import { Analytics } from './screens/supervisor/Analytics.jsx'
+import { LogbookReview } from './screens/supervisor/LogbookReview.jsx'
+import { EventsManager } from './screens/supervisor/EventsManager.jsx'
 import { AdminDashboard } from './screens/admin/AdminDashboard.jsx'
 
 const Scanner = lazy(() => import('./screens/Scanner.jsx').then((m) => ({ default: m.Scanner })))
 const Kiosk = lazy(() => import('./screens/Kiosk.jsx').then((m) => ({ default: m.Kiosk })))
 
-const PUBLIC = ['/login', '/verify', '/kiosk']
+const PUBLIC = ['/login', '/verify', '/kiosk', '/verify-cert']
 
 function RouteFallback() {
   return (
@@ -62,13 +68,13 @@ function DemoBar() {
         className={'demo-bar__link' + (!isSupervisor && !isAdmin && !isKiosk ? ' is-active' : '')}
         onClick={() => jumpRole('internee', '/home')}
       >
-        Internee
+        Attendee
       </button>
       <button
         className={'demo-bar__link' + (isSupervisor ? ' is-active' : '')}
         onClick={() => jumpRole('supervisor', '/supervisor/roster')}
       >
-        Supervisor
+        Organizer
       </button>
       <button
         className={'demo-bar__link' + (isAdmin && !isAuditor ? ' is-active' : '')}
@@ -136,6 +142,9 @@ function Screens() {
       </Suspense>
     )
   }
+  if (path === '/verify-cert' || path.startsWith('/verify-cert/')) {
+    return <VerifyCert code={path.split('/')[2] || ''} />
+  }
   if (path === '/login') return <Login />
   if (path === '/verify') return <Verify />
 
@@ -161,11 +170,16 @@ function Screens() {
   if (path.startsWith('/result/')) return <Result kind={path.split('/')[2]} />
   if (path === '/history') return <History />
   if (path === '/schedule') return <Days mode="schedule" />
+  if (path === '/logbook') return <Logbook />
+  if (path === '/events') return <Events />
   if (path === '/requests') return <Requests />
   if (path === '/profile') return <Profile />
 
   if (path === '/supervisor/roster') return <Roster />
+  if (path === '/supervisor/events') return <EventsManager />
   if (path === '/supervisor/exceptions') return <Exceptions />
+  if (path === '/supervisor/analytics') return <Analytics />
+  if (path === '/supervisor/logbooks') return <LogbookReview />
   if (path === '/supervisor/reports') return <Reports />
   if (path === '/supervisor/display') return <DisplayHealth />
   if (path.startsWith('/supervisor/person/')) {

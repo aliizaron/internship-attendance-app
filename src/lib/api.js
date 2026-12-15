@@ -509,6 +509,180 @@ export function getAuditLog(params) {
   return request(`/api/admin/audit${buildQuery(params)}`)
 }
 
+/* ---------------- Logbooks ---------------- */
+
+export function getMyLogbooks(params) {
+  return request(`/api/me/logbooks${buildQuery(params)}`)
+}
+
+export function saveLogbook(payload) {
+  return request('/api/me/logbooks', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function getSupervisorLogbooks(params) {
+  return request(`/api/supervisor/logbooks${buildQuery(params)}`)
+}
+
+export function reviewLogbook(id, payload) {
+  return request(`/api/supervisor/logbooks/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function bulkApproveLogbooks(ids) {
+  return request('/api/supervisor/logbooks/bulk-approve', {
+    method: 'POST',
+    body: { ids: Array.isArray(ids) ? ids : [] },
+  })
+}
+
+/* ---------------- Breaks ---------------- */
+
+export function getMyBreaksToday() {
+  return request('/api/me/breaks/today')
+}
+
+export function startBreak(label = 'Break') {
+  return request('/api/me/breaks/start', {
+    method: 'POST',
+    body: { label },
+  })
+}
+
+export function endBreak() {
+  return request('/api/me/breaks/end', {
+    method: 'POST',
+  })
+}
+
+/* ---------------- Insights & Analytics ---------------- */
+
+export function getMyInsights() {
+  return request('/api/me/insights')
+}
+
+export function getSupervisorAnalytics(params) {
+  return request(`/api/supervisor/analytics${buildQuery(params)}`)
+}
+
+export function sendAtRiskNudge(userId, message = '') {
+  return request('/api/supervisor/analytics/nudge', {
+    method: 'POST',
+    body: { userId, message },
+  })
+}
+
+/* ---------------- Certificates ---------------- */
+
+async function downloadPdf(path, fallbackFilename) {
+  const headers = { Accept: 'application/pdf, application/json;q=0.9, */*;q=0.8' }
+  const token = getAuthToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
+  let res
+  try {
+    res = await fetch(path, { method: 'GET', headers })
+  } catch (networkErr) {
+    const err = new Error('Unable to reach the server. Check your connection.')
+    err.status = 0
+    err.code = 'NETWORK_ERROR'
+    err.cause = networkErr
+    throw err
+  }
+
+  if (!res.ok) {
+    let data = null
+    const ct = res.headers.get('content-type') || ''
+    if (ct.includes('application/json')) {
+      data = await res.json().catch(() => null)
+    } else {
+      const text = await res.text().catch(() => '')
+      data = text ? { message: text } : null
+    }
+    const err = new Error((data && (data.error || data.message)) || `Download failed (${res.status})`)
+    err.status = res.status
+    err.code = data?.code || null
+    err.data = data
+    throw err
+  }
+
+  const blob = await res.blob()
+  const disposition = res.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i)
+  const filename = match ? decodeURIComponent(match[1].replace(/"/g, '').trim()) : fallbackFilename
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+    const blobUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+  }
+
+  return { blob, filename }
+}
+
+export function getMyCertificate() {
+  return request('/api/me/certificate')
+}
+
+export function downloadMyCertificatePdf() {
+  return downloadPdf('/api/me/certificate/pdf', 'ias-internship-certificate.pdf')
+}
+
+export function downloadInternCertificatePdf(personId) {
+  return downloadPdf(
+    `/api/supervisor/interns/${encodeURIComponent(personId)}/certificate/pdf`,
+    `ias-certificate-${personId}.pdf`,
+  )
+}
+
+export function verifyCertificate(code) {
+  return request(`/api/certificates/verify/${encodeURIComponent(String(code || '').trim())}`, {
+    skipAuth: true,
+  })
+}
+
+/* ---------------- Webhooks ---------------- */
+
+export function getWebhooks() {
+  return request('/api/admin/webhooks')
+}
+
+export function createWebhook(payload) {
+  return request('/api/admin/webhooks', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function deleteWebhook(id) {
+  return request(`/api/admin/webhooks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function testWebhook(id) {
+  return request(`/api/admin/webhooks/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+  })
+}
+
+/* ---------------- Real-Time Events (SSE) ---------------- */
+
+export function getEventsStreamUrl() {
+  return `/api/events/stream?token=${encodeURIComponent(getAuthToken() || '')}`
+}
+
 /* ---------------- Demo ---------------- */
 
 export function resetDemo() {
@@ -587,6 +761,26 @@ export const api = {
   getRestoreDrills,
   recordRestoreDrill,
   getAuditLog,
+  getMyLogbooks,
+  saveLogbook,
+  getSupervisorLogbooks,
+  reviewLogbook,
+  bulkApproveLogbooks,
+  getMyBreaksToday,
+  startBreak,
+  endBreak,
+  getMyInsights,
+  getSupervisorAnalytics,
+  sendAtRiskNudge,
+  getMyCertificate,
+  downloadMyCertificatePdf,
+  downloadInternCertificatePdf,
+  verifyCertificate,
+  getWebhooks,
+  createWebhook,
+  deleteWebhook,
+  testWebhook,
+  getEventsStreamUrl,
   resetDemo,
 }
 

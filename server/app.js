@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import express from 'express'
 import cors from 'cors'
+import { registerEventRoutes } from './events.js'
 import {
   DAY_NAMES,
   DEFAULT_SYSTEM_CONFIG,
@@ -25,6 +26,7 @@ import {
   isoDate,
   loadDb,
   minutesOf,
+  normalizeGeofenceConfig,
   normalizeRole,
   pad2,
   resetDatabase,
@@ -34,6 +36,7 @@ import {
   verifyAuditLogIntegrity,
   withDb,
 } from './db.js'
+import { createBroadcaster, registerNextGenRoutes } from './nextgen.js'
 import {
   checkAndRecordScanRateLimit,
   checkOtpRateLimit,
@@ -747,10 +750,24 @@ function buildDailyDigest(db, { campusSlug = null, dateISO = isoDate(new Date())
   }
 }
 
+function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+}
+
 export function createApp() {
   const app = express()
   app.use(cors({ origin: true, credentials: true }))
   app.use(express.json({ limit: '2mb' }))
+
+  const broadcaster = createBroadcaster({ loadDb, withDb })
+  const broadcastEvent = broadcaster.broadcastEvent
 
   /* ---------------- Health & Config ---------------- */
 
@@ -1158,6 +1175,7 @@ export function createApp() {
       simulate = null,
       offlineQueued = false,
       clientTime = null,
+      coords = null,
     } = req.body || {}
 
     if (mode !== 'in' && mode !== 'out') {
@@ -1493,6 +1511,45 @@ export function createApp() {
         riskScore += 20
       }
 
+      // Optional campus geofence distance verification
+      const scanCampus = tokenCampus || userCampus || resolveCampus(db, user.campusId || user.campus)
+      let geofenceDistanceMeters = null
+      let geofenceOutside = false
+      const geoCoords = coords || req.body?.location || null
+      const rawLat = geoCoords?.lat ?? geoCoords?.latitude
+      const rawLng = geoCoords?.lng ?? geoCoords?.longitude
+      const geofenceEnabledForScan = Boolean(
+        scanCampus?.geofence?.enabled || db.systemConfig?.geofenceEnabled,
+      )
+      if (
+        geofenceEnabledForScan &&
+        scanCampus?.geofence &&
+        geoCoords &&
+        rawLat !== undefined &&
+        rawLat !== null &&
+        rawLng !== undefined &&
+        rawLng !== null
+      ) {
+        const lat = Number(rawLat)
+        const lng = Number(rawLng)
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          geofenceDistanceMeters = haversineDistanceMeters(
+            lat,
+            lng,
+            Number(scanCampus.geofence.lat),
+            Number(scanCampus.geofence.lng),
+          )
+          const radiusMeters = Number(
+            scanCampus.geofence.radiusMeters || db.systemConfig?.geofenceRadiusMeters || 250,
+          )
+          if (geofenceDistanceMeters > radiusMeters) {
+            geofenceOutside = true
+            flags.push('geofence_outside')
+            riskScore += 25
+          }
+        }
+      }
+
       // 6. Duplicate check & token single-use per user
       if (!db.recordsByUser) db.recordsByUser = {}
       if (!Array.isArray(db.recordsByUser[user.id])) db.recordsByUser[user.id] = []
@@ -1592,6 +1649,7 @@ export function createApp() {
         processingSeconds: 8 + (now.getSeconds() % 11),
         riskScore,
         flags: [...flags],
+        ...(geofenceDistanceMeters != null ? { geofenceDistanceMeters, geofenceOutside } : {}),
         outcome: shouldHold ? 'held' : mode === 'in' ? 'check-in' : 'check-out',
         ip: req.ip || null,
       }
@@ -1734,6 +1792,7 @@ export function createApp() {
           extraDay,
           riskScore,
           flags,
+          ...(geofenceDistanceMeters != null ? { geofenceDistanceMeters, geofenceOutside } : {}),
         }
         const idx = userRecords.findIndex((r) => r.date === eventDateISO)
         if (idx >= 0) userRecords[idx] = record
@@ -1754,7 +1813,7 @@ export function createApp() {
             rosterRow.in = atTime
             rosterRow.out = null
             rosterRow.method = rosterMethod
-            rosterRow.flag = ''
+            rosterRow.flag = geofenceOutside ? 'geofence_outside' : ''
             rosterRow.held = false
           }
         }
@@ -1774,15 +1833,20 @@ export function createApp() {
       } else {
         const idx = userRecords.findIndex((r) => r.date === eventDateISO)
         const baseIn = (idx >= 0 ? userRecords[idx].in : null) || today.in
-        const workedMinutes = durationMinutes(baseIn, atTime, Boolean(cfg.crossMidnight))
+        const rawWorkedMinutes = durationMinutes(baseIn, atTime, Boolean(cfg.crossMidnight))
+        const breakMinutes = Math.max(0, Number(today.breakMinutes || (idx >= 0 ? userRecords[idx].breakMinutes : 0) || 0))
+        const workedMinutes = Math.max(0, rawWorkedMinutes - breakMinutes)
         const halfDay = workedMinutes > 0 && workedMinutes < Number(cfg.halfDayMinutes ?? 240)
 
         if (idx >= 0) {
           userRecords[idx] = {
             ...userRecords[idx],
             out: atTime,
+            breakMinutes,
+            grossWorkedMinutes: rawWorkedMinutes,
             workedMinutes,
             halfDay,
+            ...(geofenceDistanceMeters != null ? { geofenceDistanceMeters, geofenceOutside } : {}),
             status: halfDay ? 'half-day' : userRecords[idx].status,
           }
           record = userRecords[idx]
@@ -1794,8 +1858,11 @@ export function createApp() {
             status: halfDay ? 'half-day' : today.late ? 'late' : 'present',
             campus: campusName,
             method: verification.method || 'QR scan',
+            breakMinutes,
+            grossWorkedMinutes: rawWorkedMinutes,
             workedMinutes,
             halfDay,
+            ...(geofenceDistanceMeters != null ? { geofenceDistanceMeters, geofenceOutside } : {}),
           }
           userRecords.push(record)
         }
@@ -1837,6 +1904,7 @@ export function createApp() {
         extraDay: Boolean(record.extraDay),
         riskScore,
         flags,
+        ...(geofenceDistanceMeters != null ? { geofenceDistanceMeters, geofenceOutside } : {}),
         status: record.status,
         record,
         today,
@@ -1849,6 +1917,37 @@ export function createApp() {
 
     if (result.idempotentReplay) {
       res.setHeader('X-Idempotent-Replay', 'true')
+    } else if (result.status === 200 || result.status === 202) {
+      const scanCampusId = result.body?.checkEvent?.site || req.user.campusId || 'lagos-main'
+      broadcastEvent(
+        'attendance.scan',
+        {
+          outcome: result.body?.outcome,
+          mode,
+          userId: req.user.id,
+          personId: req.user.rosterId || null,
+          name: req.user.name,
+          campus: result.body?.today?.campus || req.user.campus,
+          campusId: scanCampusId,
+          at: result.body?.at || null,
+          status: result.body?.status || result.body?.outcome,
+          riskScore: result.body?.riskScore || 0,
+          flags: result.body?.flags || [],
+        },
+        { userId: req.user.id, campusId: scanCampusId },
+      )
+      if (result.body?.outcome === 'held' && result.body?.queueItem) {
+        broadcastEvent(
+          'exception.updated',
+          {
+            action: 'held',
+            queueItem: result.body.queueItem,
+            userId: req.user.id,
+            campusId: result.body.queueItem.campusId || scanCampusId,
+          },
+          { userId: req.user.id, campusId: result.body.queueItem.campusId || scanCampusId },
+        )
+      }
     }
     res.status(result.status).json(result.body)
   }
@@ -2143,6 +2242,18 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: outcome.decision?.approve ? 'approved' : 'rejected',
+        decision: outcome.decision,
+        queueCount: outcome.queueCount,
+        userId: outcome.decision?.userId,
+        personId: outcome.decision?.personId,
+        campusId: outcome.decision?.campusId,
+      },
+      { userId: outcome.decision?.userId, campusId: outcome.decision?.campusId },
+    )
     res.json({ ok: true, ...outcome })
   }
 
@@ -2425,6 +2536,18 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: outcome.decision?.approve ? 'approved' : 'rejected',
+        decision: outcome.decision,
+        queueCount: outcome.queueCount,
+        userId: outcome.decision?.userId,
+        personId: outcome.decision?.personId,
+        campusId: outcome.decision?.campusId,
+      },
+      { userId: outcome.decision?.userId, campusId: outcome.decision?.campusId },
+    )
     res.json({ ok: true, ...outcome })
   })
 
@@ -2564,6 +2687,17 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: 'created',
+        request: outcome.request,
+        queueItem: outcome.queueItem,
+        userId: req.user.id,
+        campusId: outcome.request?.campusId || req.user.campusId,
+      },
+      { userId: req.user.id, campusId: outcome.request?.campusId || req.user.campusId },
+    )
     res.status(201).json({ ok: true, ...outcome })
   })
 
@@ -2601,6 +2735,16 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: 'withdrawn',
+        request: outcome.request,
+        userId: req.user.id,
+        campusId: outcome.request?.campusId || req.user.campusId,
+      },
+      { userId: req.user.id, campusId: outcome.request?.campusId || req.user.campusId },
+    )
     res.json({ ok: true, request: outcome.request })
   }
 
@@ -2683,6 +2827,17 @@ export function createApp() {
       return { device: buildDeviceView(user), request, queueItem }
     })
 
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: 'device_removal_requested',
+        request: outcome.request,
+        queueItem: outcome.queueItem,
+        userId: req.user.id,
+        campusId: outcome.request?.campusId || req.user.campusId,
+      },
+      { userId: req.user.id, campusId: outcome.request?.campusId || req.user.campusId },
+    )
     res.json({ ok: true, ...outcome })
   }
 
@@ -3297,6 +3452,18 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: outcome.decision?.approve ? 'approved' : 'rejected',
+        decision: outcome.decision,
+        queueCount: outcome.queueCount,
+        userId: outcome.decision?.userId,
+        personId: outcome.decision?.personId,
+        campusId: outcome.decision?.campusId,
+      },
+      { userId: outcome.decision?.userId, campusId: outcome.decision?.campusId },
+    )
     res.json({ ok: true, ...outcome })
   }
 
@@ -3496,6 +3663,21 @@ export function createApp() {
       })
 
       if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+      broadcastEvent(
+        'attendance.scan',
+        {
+          outcome: 'manual',
+          mode: 'manual',
+          userId: outcome.intern?.userId || null,
+          personId: outcome.intern?.id || null,
+          name: outcome.intern?.name || null,
+          campus: outcome.intern?.campus || null,
+          campusId: outcome.intern?.campusId || null,
+          status: outcome.record?.status || null,
+          at: outcome.record?.in || outcome.record?.out || null,
+        },
+        { userId: outcome.intern?.userId, campusId: outcome.intern?.campusId },
+      )
       res.json({ ok: true, ...outcome })
     },
   )
@@ -3617,6 +3799,21 @@ export function createApp() {
       })
 
       if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+      broadcastEvent(
+        'attendance.scan',
+        {
+          outcome: 'manual',
+          mode: 'manual',
+          userId: outcome.intern?.userId || null,
+          personId: outcome.intern?.id || null,
+          name: outcome.intern?.name || null,
+          campus: outcome.intern?.campus || null,
+          campusId: outcome.intern?.campusId || null,
+          status: outcome.record?.status || null,
+          at: outcome.record?.in || outcome.record?.out || null,
+        },
+        { userId: outcome.intern?.userId, campusId: outcome.intern?.campusId },
+      )
       res.json({ ok: true, ...outcome })
     },
   )
@@ -4083,6 +4280,8 @@ export function createApp() {
     }
     const intKeys = [
       'halfDayMinutes',
+      'requiredHours',
+      'geofenceRadiusMeters',
       'tokenLifetimeSec',
       'graceSeconds',
       'minCommittedDays',
@@ -4096,6 +4295,12 @@ export function createApp() {
         return res.status(400).json({ error: `${k} must be a non-negative number` })
       }
     }
+    if (patch.requiredHours !== undefined && Number(patch.requiredHours) < 1) {
+      return res.status(400).json({ error: 'requiredHours must be at least 1' })
+    }
+    if (patch.geofenceRadiusMeters !== undefined && Number(patch.geofenceRadiusMeters) < 10) {
+      return res.status(400).json({ error: 'geofenceRadiusMeters must be at least 10' })
+    }
 
     const outcome = await withDb((db) => {
       const beforeState = structuredClone(db.systemConfig || DEFAULT_SYSTEM_CONFIG)
@@ -4104,8 +4309,13 @@ export function createApp() {
       for (const key of Object.keys(DEFAULT_SYSTEM_CONFIG)) {
         if (patch[key] !== undefined) {
           if (intKeys.includes(key)) next[key] = Number(patch[key])
-          else if (key === 'middayPingEnabled' || key === 'crossMidnight') next[key] = Boolean(patch[key])
-          else if (key === 'campusOverrides' && typeof patch[key] === 'object' && patch[key] !== null) {
+          else if (
+            key === 'middayPingEnabled' ||
+            key === 'crossMidnight' ||
+            key === 'geofenceEnabled'
+          ) {
+            next[key] = Boolean(patch[key])
+          } else if (key === 'campusOverrides' && typeof patch[key] === 'object' && patch[key] !== null) {
             next.campusOverrides = patch[key]
           } else {
             next[key] = patch[key]
@@ -4113,6 +4323,63 @@ export function createApp() {
         }
       }
       db.systemConfig = next
+
+      // Sync global geofence flags onto campuses when modified via global settings
+      if (patch.geofenceEnabled !== undefined || patch.geofenceRadiusMeters !== undefined) {
+        for (const c of db.campuses || []) {
+          c.geofence = normalizeGeofenceConfig(
+            {
+              ...(c.geofence || {}),
+              ...(patch.geofenceEnabled !== undefined ? { enabled: Boolean(patch.geofenceEnabled) } : {}),
+              ...(patch.geofenceRadiusMeters !== undefined
+                ? { radiusMeters: Number(patch.geofenceRadiusMeters) }
+                : {}),
+            },
+            c.slug,
+          )
+        }
+      }
+
+      // Optional campus geofence updates sent via settings endpoint
+      if (patch.campusGeofences && typeof patch.campusGeofences === 'object') {
+        for (const [campusRef, geoPatch] of Object.entries(patch.campusGeofences)) {
+          const campus = resolveCampus(db, campusRef)
+          if (campus && geoPatch && typeof geoPatch === 'object') {
+            campus.geofence = normalizeGeofenceConfig(
+              { ...(campus.geofence || {}), ...geoPatch },
+              campus.slug,
+            )
+          }
+        }
+      }
+      if (patch.geofence && typeof patch.geofence === 'object') {
+        const targetRef =
+          patch.geofence.campusId ||
+          patch.geofence.campus ||
+          patch.campusId ||
+          req.user.campusId ||
+          db.campuses[0]?.slug
+        const campus = resolveCampus(db, targetRef)
+        if (campus) {
+          campus.geofence = normalizeGeofenceConfig(
+            { ...(campus.geofence || {}), ...patch.geofence },
+            campus.slug,
+          )
+        }
+      }
+      if (patch.campusOverrides && typeof patch.campusOverrides === 'object') {
+        for (const [slug, ov] of Object.entries(patch.campusOverrides)) {
+          if (ov?.geofence && typeof ov.geofence === 'object') {
+            const campus = resolveCampus(db, slug)
+            if (campus) {
+              campus.geofence = normalizeGeofenceConfig(
+                { ...(campus.geofence || {}), ...ov.geofence },
+                campus.slug,
+              )
+            }
+          }
+        }
+      }
 
       const auditEntry = appendAuditLog(db, {
         actorId: req.user.id,
@@ -4165,6 +4432,7 @@ export function createApp() {
       timezone = 'Africa/Lagos',
       minDaysPerWeek = 2,
       crossMidnight = false,
+      geofence = null,
       status = 'active',
     } = req.body || {}
 
@@ -4191,6 +4459,7 @@ export function createApp() {
         timezone: String(timezone || 'Africa/Lagos'),
         minDaysPerWeek: Number(minDaysPerWeek) || 2,
         crossMidnight: Boolean(crossMidnight),
+        geofence: normalizeGeofenceConfig(geofence, cleanSlug),
         status: ['active', 'inactive'].includes(status) ? status : 'active',
       }
       db.campuses.push(campus)
@@ -4249,6 +4518,35 @@ export function createApp() {
       if (patch.timezone !== undefined) campus.timezone = String(patch.timezone).trim()
       if (patch.minDaysPerWeek !== undefined) campus.minDaysPerWeek = Number(patch.minDaysPerWeek) || 2
       if (patch.crossMidnight !== undefined) campus.crossMidnight = Boolean(patch.crossMidnight)
+      if (patch.geofence && typeof patch.geofence === 'object') {
+        if (
+          patch.geofence.lat !== undefined &&
+          (!Number.isFinite(Number(patch.geofence.lat)) ||
+            Number(patch.geofence.lat) < -90 ||
+            Number(patch.geofence.lat) > 90)
+        ) {
+          return { errorStatus: 400, error: 'Geofence latitude must be between -90 and 90.' }
+        }
+        if (
+          patch.geofence.lng !== undefined &&
+          (!Number.isFinite(Number(patch.geofence.lng)) ||
+            Number(patch.geofence.lng) < -180 ||
+            Number(patch.geofence.lng) > 180)
+        ) {
+          return { errorStatus: 400, error: 'Geofence longitude must be between -180 and 180.' }
+        }
+        if (
+          patch.geofence.radiusMeters !== undefined &&
+          (!Number.isFinite(Number(patch.geofence.radiusMeters)) ||
+            Number(patch.geofence.radiusMeters) < 10)
+        ) {
+          return { errorStatus: 400, error: 'Geofence radiusMeters must be at least 10 meters.' }
+        }
+        campus.geofence = normalizeGeofenceConfig(
+          { ...(campus.geofence || {}), ...patch.geofence },
+          campus.slug,
+        )
+      }
       if (patch.status !== undefined && ['active', 'inactive'].includes(patch.status)) {
         campus.status = patch.status
       }
@@ -5053,6 +5351,16 @@ export function createApp() {
     })
 
     if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+    broadcastEvent(
+      'exception.updated',
+      {
+        action: 'escalated',
+        flag: outcome.flag,
+        userId: outcome.flag?.userId,
+        campusId: outcome.flag?.campusId,
+      },
+      { userId: outcome.flag?.userId, campusId: outcome.flag?.campusId },
+    )
     res.json({ ok: true, flag: outcome.flag })
   }
 
@@ -5129,6 +5437,16 @@ export function createApp() {
       })
 
       if (outcome.error) return res.status(outcome.errorStatus || 400).json({ error: outcome.error })
+      broadcastEvent(
+        'exception.updated',
+        {
+          action: `flag_${outcome.flag?.status || 'resolved'}`,
+          flag: outcome.flag,
+          userId: outcome.flag?.userId,
+          campusId: outcome.flag?.campusId,
+        },
+        { userId: outcome.flag?.userId, campusId: outcome.flag?.campusId },
+      )
       res.json({ ok: true, flag: outcome.flag })
     },
   )
@@ -5353,6 +5671,31 @@ export function createApp() {
   app.post('/api/demo/reset', async (_req, res) => {
     await resetDatabase()
     res.json({ ok: true, resetAt: new Date().toISOString() })
+  })
+
+  /* ---------------- Next-Gen Modular Routes ---------------- */
+
+  registerNextGenRoutes(app, {
+    loadDb,
+    withDb,
+    requireAuth,
+    requireRole,
+    resolveScopedCampus,
+    assertTargetCampusAccess,
+    assertSeparationOfDuties,
+    findRosterRowForUser,
+    findUserForRosterRow,
+    broadcaster,
+    broadcastEvent,
+  })
+
+  registerEventRoutes(app, {
+    loadDb,
+    withDb,
+    requireAuth,
+    requireRole,
+    appendAuditLog,
+    broadcastEvent,
   })
 
   /* ---------------- API 404 & Error Handler ---------------- */

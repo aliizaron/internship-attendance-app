@@ -17,6 +17,55 @@ function hoursBetween(inTime, outTime, nowMin) {
   return `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} m`
 }
 
+function computeFallbackInsights(records = []) {
+  const valid = records.filter(
+    (r) => r.status === 'present' || r.status === 'late' || r.status === 'manual',
+  )
+  let totalMins = 0
+  let onTime = 0
+  for (const r of valid) {
+    if (r.status === 'present') onTime++
+    if (r.in && r.out) {
+      totalMins += Math.max(0, minutesOf(r.out) - minutesOf(r.in))
+    } else if (r.in) {
+      totalMins += 8 * 60
+    }
+  }
+  const sortedDesc = [...records]
+    .filter((r) => r.status !== 'holiday' && r.status !== 'excused')
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+  let streak = 0
+  for (const r of sortedDesc) {
+    if (r.status === 'present' || r.status === 'late' || r.status === 'manual') {
+      streak++
+    } else {
+      break
+    }
+  }
+  return {
+    streakDays: streak,
+    punctualityPct: valid.length > 0 ? Math.round((onTime / valid.length) * 100) : 100,
+    totalHoursWorked: Math.round((totalMins / 60) * 10) / 10,
+    requiredHours: 240,
+  }
+}
+
+function formatHoursShort(val) {
+  const n = Number(val || 0)
+  if (!Number.isFinite(n)) return '0'
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
+function formatBreakTimer(seconds) {
+  const s = Math.max(0, Math.floor(seconds))
+  const hrs = Math.floor(s / 3600)
+  const mins = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  const mm = String(mins).padStart(2, '0')
+  const ss = String(secs).padStart(2, '0')
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
 function readLocalOfflineQueue() {
   try {
     const raw = localStorage.getItem(OFFLINE_QUEUE_KEY)
@@ -137,6 +186,10 @@ export function Home() {
   const [readIds, setReadIds] = useState(() => new Set())
   const [localQueue, setLocalQueue] = useState(readLocalOfflineQueue)
   const [ratingBusy, setRatingBusy] = useState(false)
+  const [breakBusy, setBreakBusy] = useState(false)
+  const [localActiveBreak, setLocalActiveBreak] = useState(null)
+  const [localBreakMinutes, setLocalBreakMinutes] = useState(0)
+  const [tickNow, setTickNow] = useState(() => Date.now())
 
   const todayISO = iso(now)
   const satisfactionStorageKey = `ias-satisfaction-${profile.id || 'me'}-${todayISO}`
@@ -160,6 +213,79 @@ export function Home() {
   const inState = today.status === 'in'
   const outState = today.status === 'out'
   const late = today.late
+
+  const activeBreak =
+    store.breaksToday?.activeBreak || store.activeBreak || today.activeBreak || localActiveBreak
+  const breakMinutesToday = Number(
+    store.breaksToday?.totalBreakMinutes ??
+      today.breakMinutesToday ??
+      today.breakMinutes ??
+      today.totalBreakMinutes ??
+      store.insights?.breakMinutesToday ??
+      localBreakMinutes ??
+      0,
+  )
+
+  useEffect(() => {
+    if (!inState || !activeBreak) return
+    setTickNow(Date.now())
+    const id = setInterval(() => setTickNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [inState, activeBreak])
+
+  const activeBreakSeconds = useMemo(() => {
+    if (!activeBreak) return 0
+    const rawStart = activeBreak.startedAt || activeBreak.startTime || activeBreak.started_at
+    const startMs =
+      typeof rawStart === 'number'
+        ? rawStart
+        : rawStart
+          ? Date.parse(rawStart)
+          : NaN
+    if (!Number.isFinite(startMs)) return 0
+    return Math.max(0, Math.floor((tickNow - startMs) / 1000))
+  }, [activeBreak, tickNow])
+
+  const insights = useMemo(() => {
+    const fallback = computeFallbackInsights(store.records || [])
+    const src = store.insights || {}
+    const hasBackendInsights =
+      src.totalHoursWorked > 0 ||
+      src.currentStreak > 0 ||
+      src.punctualityPct > 0 ||
+      Boolean(src.certificateCode) ||
+      (Array.isArray(src.milestones) && src.milestones.length > 0)
+    const streakDays = Number(
+      hasBackendInsights
+        ? (src.currentStreak ?? src.streakDays ?? src.streak ?? 0)
+        : (src.streakDays ?? src.streak ?? fallback.streakDays),
+    )
+    const punctualityPct = Number(
+      hasBackendInsights
+        ? (src.punctualityPct ?? src.punctualityRate ?? src.punctuality ?? 0)
+        : fallback.punctualityPct,
+    )
+    const totalHoursWorked = Number(
+      hasBackendInsights
+        ? (src.totalHoursWorked ?? src.hoursWorked ?? src.loggedHours ?? 0)
+        : fallback.totalHoursWorked,
+    )
+    const requiredHours = Math.max(
+      1,
+      Number(src.requiredHours ?? src.targetHours ?? store.systemConfig?.requiredHours ?? fallback.requiredHours),
+    )
+    const pct =
+      hasBackendInsights && typeof src.progressPct === 'number' && src.progressPct > 0
+        ? Math.min(100, Math.max(0, Math.round(src.progressPct)))
+        : Math.min(100, Math.max(0, Math.round((totalHoursWorked / requiredHours) * 100)))
+    return {
+      streakDays: Number.isFinite(streakDays) ? streakDays : 0,
+      punctualityPct: Number.isFinite(punctualityPct) ? punctualityPct : 100,
+      totalHoursWorked: Number.isFinite(totalHoursWorked) ? totalHoursWorked : 0,
+      requiredHours,
+      pct,
+    }
+  }, [store.insights, store.records, store.systemConfig])
 
   const todayDay = DAY_NAMES[dayIndex(now)]
   const isScheduledToday = days.includes(todayDay)
@@ -326,6 +452,74 @@ export function Home() {
       store.showToast(err?.message || 'Could not save rating')
     } finally {
       setRatingBusy(false)
+    }
+  }
+
+  const handleStartBreak = async (type) => {
+    if (breakBusy || !inState) return
+    setBreakBusy(true)
+    const label = type === 'lunch' ? 'Lunch Break' : 'Short Break'
+    const startedAt = new Date().toISOString()
+    try {
+      if (typeof store.startBreak === 'function') {
+        await store.startBreak(label)
+        setLocalActiveBreak(null)
+        setTickNow(Date.now())
+        return
+      }
+      if (typeof api?.startBreak === 'function') {
+        await api.startBreak(label)
+        await store.refreshMe?.().catch(() => {})
+      } else if (typeof api?.request === 'function') {
+        try {
+          await api.request('/api/me/breaks/start', { method: 'POST', body: { label } })
+          await store.refreshMe?.().catch(() => {})
+        } catch (err) {
+          if (err?.status && err.status !== 404 && err.status !== 0 && err.code !== 'NETWORK_ERROR') {
+            throw err
+          }
+        }
+      }
+      setLocalActiveBreak({ type, label, startedAt })
+      setTickNow(Date.now())
+      store.showToast(type === 'lunch' ? 'Lunch break started' : 'Short break started')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not start break')
+    } finally {
+      setBreakBusy(false)
+    }
+  }
+
+  const handleEndBreak = async () => {
+    if (breakBusy || !activeBreak) return
+    setBreakBusy(true)
+    const elapsedMins = Math.max(1, Math.round(activeBreakSeconds / 60))
+    try {
+      if (typeof store.endBreak === 'function') {
+        await store.endBreak()
+        setLocalActiveBreak(null)
+        return
+      }
+      if (typeof api?.endBreak === 'function') {
+        await api.endBreak()
+        await store.refreshMe?.().catch(() => {})
+      } else if (typeof api?.request === 'function') {
+        try {
+          await api.request('/api/me/breaks/end', { method: 'POST' })
+          await store.refreshMe?.().catch(() => {})
+        } catch (err) {
+          if (err?.status && err.status !== 404 && err.status !== 0 && err.code !== 'NETWORK_ERROR') {
+            throw err
+          }
+        }
+      }
+      setLocalBreakMinutes((m) => m + elapsedMins)
+      setLocalActiveBreak(null)
+      store.showToast('Break ended')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not end break')
+    } finally {
+      setBreakBusy(false)
     }
   }
 
@@ -564,6 +758,205 @@ export function Home() {
             <span>Last successful scan</span>
             <span className="mono">{lastSuccessfulScan}</span>
           </div>
+        </div>
+
+        <div className="card card--flat mt-16">
+          <div className="row between" style={{ gap: 12, marginBottom: 12 }}>
+            <div className="row row-8">
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: 'var(--teal-100)',
+                  color: 'var(--teal-600)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                <Icon name="zap" size={13} strokeWidth={2.2} />
+                Streak {insights.streakDays} {insights.streakDays === 1 ? 'day' : 'days'}
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: 'var(--paper)',
+                  border: '1px solid var(--line)',
+                  color: 'var(--ink-900)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                <Icon name="clock" size={13} strokeWidth={2} />
+                Punctuality {insights.punctualityPct}%
+              </span>
+            </div>
+            <span className="caption mono strong" style={{ color: 'var(--teal-600)' }}>
+              {insights.pct}%
+            </span>
+          </div>
+
+          <div className="row between" style={{ marginBottom: 6 }}>
+            <span className="caption muted">Internship hours progress</span>
+            <span className="caption mono strong ink">
+              {formatHoursShort(insights.totalHoursWorked)} / {formatHoursShort(insights.requiredHours)} hrs
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-valuenow={insights.pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Internship hours progress"
+            style={{
+              height: 8,
+              borderRadius: 999,
+              background: 'var(--line)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                width: `${insights.pct}%`,
+                height: '100%',
+                borderRadius: 999,
+                background: 'var(--teal-600)',
+                transition: 'width 240ms var(--ease-standard)',
+              }}
+            />
+          </div>
+          <div
+            className="caption mono row between mt-8"
+            style={{ fontSize: 11, color: 'var(--text-secondary)' }}
+          >
+            {[25, 50, 75, 100].map((m, idx) => (
+              <span
+                key={m}
+                style={{
+                  color: insights.pct >= m ? 'var(--teal-600)' : 'var(--text-disabled)',
+                  fontWeight: insights.pct >= m ? 600 : 400,
+                }}
+              >
+                {idx > 0 ? '· ' : ''}
+                {m}%
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {inState && (
+          <div className="card card--flat mt-16">
+            <div className="row between" style={{ gap: 8 }}>
+              <div className="row row-8">
+                <Icon name="clock" size={16} />
+                <span className="label ink">
+                  {activeBreak
+                    ? activeBreak.label ||
+                      (activeBreak.type === 'lunch' ? 'Lunch Break Active' : 'Short Break Active')
+                    : 'Break & Lunch'}
+                </span>
+              </div>
+              <span className="caption muted mono">{breakMinutesToday} min today</span>
+            </div>
+
+            {activeBreak ? (
+              <div className="row between mt-12" style={{ gap: 12 }}>
+                <div>
+                  <div className="mono strong" style={{ fontSize: 26, lineHeight: '30px', color: 'var(--amber-600)' }}>
+                    {formatBreakTimer(activeBreakSeconds)}
+                  </div>
+                  <div className="caption muted">Break timer running</div>
+                </div>
+                <Button
+                  variant="secondary"
+                  loading={breakBusy}
+                  onClick={handleEndBreak}
+                  style={{ height: 40, padding: '0 16px' }}
+                >
+                  End Break
+                </Button>
+              </div>
+            ) : (
+              <div className="row row-8 mt-12">
+                <Button
+                  variant="secondary"
+                  disabled={breakBusy}
+                  onClick={() => handleStartBreak('lunch')}
+                  style={{ flex: 1, height: 40, fontSize: 13, padding: '0 10px' }}
+                >
+                  Start Lunch Break
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={breakBusy}
+                  onClick={() => handleStartBreak('short')}
+                  style={{ flex: 1, height: 40, fontSize: 13, padding: '0 10px' }}
+                >
+                  Start Short Break
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="stat-grid mt-16">
+          <button
+            type="button"
+            className="stat"
+            onClick={() => navigate('/logbook')}
+            style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div className="row between" style={{ width: '100%' }}>
+              <span
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'var(--teal-100)',
+                  color: 'var(--teal-600)',
+                }}
+              >
+                <Icon name="file" size={16} />
+              </span>
+              <Icon name="chevronRight" size={16} className="muted" />
+            </div>
+            <div className="body strong ink">Daily Logbook</div>
+            <div className="caption muted">Tasks &amp; sign-off</div>
+          </button>
+
+          <button
+            type="button"
+            className="stat"
+            onClick={() => navigate('/profile')}
+            style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div className="row between" style={{ width: '100%' }}>
+              <span
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'var(--amber-100)',
+                  color: 'var(--amber-600)',
+                }}
+              >
+                <Icon name="checkCircle" size={16} />
+              </span>
+              <Icon name="chevronRight" size={16} className="muted" />
+            </div>
+            <div className="body strong ink">Certificate</div>
+            <div className="caption muted">Hours &amp; verify</div>
+          </button>
         </div>
 
         {(inState || outState) && (

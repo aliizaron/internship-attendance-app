@@ -3,9 +3,28 @@ import { Button, Field, PhoneShell, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
-import { DAY_LONG, DAY_NAMES } from '../data/seed.js'
+import { DAY_LONG, DAY_NAMES, minutesOf } from '../data/seed.js'
 import api from '../lib/api.js'
 import { iso, longDate, parseISO } from '../lib/format.js'
+
+function formatHoursShort(val) {
+  const n = Number(val || 0)
+  if (!Number.isFinite(n)) return '0'
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
+function computeFallbackHours(records = []) {
+  let mins = 0
+  for (const r of records) {
+    if (r.status !== 'present' && r.status !== 'late' && r.status !== 'manual') continue
+    if (r.in && r.out) {
+      mins += Math.max(0, minutesOf(r.out) - minutesOf(r.in))
+    } else if (r.in) {
+      mins += 8 * 60
+    }
+  }
+  return Math.round((mins / 60) * 10) / 10
+}
 
 function formatDateValue(val) {
   if (!val) return '—'
@@ -76,6 +95,7 @@ export function Profile() {
   )
   const [savingPrefs, setSavingPrefs] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [downloadingCert, setDownloadingCert] = useState(false)
 
   useEffect(() => {
     setSavedPhone(profile.phone || '')
@@ -89,6 +109,38 @@ export function Profile() {
   const ordered = [...days].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b))
   const deviceId = profile.deviceId || profile.boundDeviceId || ''
   const deviceMeta = resolveDeviceMeta(profile)
+
+  const insights = store.insights || {}
+  const hasBackendInsights =
+    insights.totalHoursWorked > 0 ||
+    insights.currentStreak > 0 ||
+    insights.punctualityPct > 0 ||
+    Boolean(insights.certificateCode) ||
+    (Array.isArray(insights.milestones) && insights.milestones.length > 0)
+  const certHoursWorked = Number(
+    hasBackendInsights
+      ? (insights.totalHoursWorked ?? insights.hoursWorked ?? insights.loggedHours ?? 0)
+      : computeFallbackHours(store.records || []),
+  )
+  const certRequiredHours = Math.max(
+    1,
+    Number(insights.requiredHours ?? insights.targetHours ?? store.systemConfig?.requiredHours ?? 240),
+  )
+  const certPct =
+    hasBackendInsights && typeof insights.progressPct === 'number' && insights.progressPct > 0
+      ? Math.min(100, Math.max(0, Math.round(insights.progressPct)))
+      : Math.min(100, Math.max(0, Math.round((certHoursWorked / certRequiredHours) * 100)))
+  const certEligible =
+    typeof insights.certificateEligible === 'boolean'
+      ? insights.certificateEligible
+      : certHoursWorked >= certRequiredHours
+  const certCode = String(
+    insights.certificateCode ||
+      insights.verificationCode ||
+      profile.certificateCode ||
+      profile.studentRef ||
+      `IAS-${String(profile.id || '001').toUpperCase()}`,
+  )
 
   const patchProfile = async (patch) => {
     if (typeof store.updateProfile === 'function') {
@@ -187,6 +239,58 @@ export function Profile() {
       store.showToast(err?.message || 'Could not download attendance copy')
     } finally {
       setDownloading(false)
+    }
+  }
+
+  const handleDownloadCertificatePdf = async () => {
+    if (downloadingCert) return
+    setDownloadingCert(true)
+    try {
+      let result = null
+      if (typeof api?.downloadMyCertificatePdf === 'function') {
+        result = await api.downloadMyCertificatePdf()
+      } else {
+        const token = api?.getAuthToken ? api.getAuthToken() : ''
+        const res = await fetch('/api/me/certificate/pdf', {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null)
+          throw new Error(errData?.error || errData?.message || `Certificate download failed (${res.status})`)
+        }
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `ias-certificate-${certCode}.pdf`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+
+      if (result instanceof Blob) {
+        const url = URL.createObjectURL(result)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `ias-certificate-${certCode}.pdf`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } else if (result?.url) {
+        const a = document.createElement('a')
+        a.href = result.url
+        a.download = result.filename || `ias-certificate-${certCode}.pdf`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+      }
+      store.showToast('Certificate PDF downloaded')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not download certificate PDF')
+    } finally {
+      setDownloadingCert(false)
     }
   }
 
@@ -407,6 +511,71 @@ export function Profile() {
           ) : (
             <span className="caption dim">Not started</span>
           )}
+        </div>
+
+        <div className="eyebrow mt-24 mb-8">Certificate of Completion &amp; Verification</div>
+        <div className="card card--flat stack stack-12">
+          <div className="row between" style={{ gap: 8 }}>
+            <div>
+              <div className="body strong ink">Internship Completion</div>
+              <div className="caption muted mono">Ref: {certCode}</div>
+            </div>
+            <span className={`badge badge--${certEligible ? 'present' : 'manual'}`}>
+              <Icon name={certEligible ? 'check' : 'clock'} size={12} strokeWidth={2.2} />
+              {certEligible ? 'Eligible' : 'In progress'}
+            </span>
+          </div>
+
+          <div>
+            <div className="row between" style={{ marginBottom: 6 }}>
+              <span className="caption muted">Required internship hours</span>
+              <span className="caption mono strong ink">
+                {formatHoursShort(certHoursWorked)} / {formatHoursShort(certRequiredHours)} hrs ({certPct}%)
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={certPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Required internship hours progress"
+              style={{
+                height: 8,
+                borderRadius: 999,
+                background: 'var(--line)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${certPct}%`,
+                  height: '100%',
+                  borderRadius: 999,
+                  background: 'var(--teal-600)',
+                  transition: 'width 240ms var(--ease-standard)',
+                }}
+              />
+            </div>
+          </div>
+
+          <Button
+            variant="secondary"
+            block
+            loading={downloadingCert}
+            onClick={handleDownloadCertificatePdf}
+          >
+            <Icon name="download" size={17} />
+            Download Certificate PDF
+          </Button>
+
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            onClick={() => navigate('/verify-cert/' + encodeURIComponent(certCode))}
+          >
+            <Icon name="checkCircle" size={17} />
+            Verify Certificate
+          </button>
         </div>
 
         <div className="eyebrow mt-24 mb-8">Privacy &amp; Data</div>

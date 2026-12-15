@@ -33,6 +33,9 @@ export const DEFAULT_SYSTEM_CONFIG = {
   checkoutOpen: '16:00',
   sessionClose: '17:00',
   halfDayMinutes: 240,
+  requiredHours: 160,
+  geofenceEnabled: false,
+  geofenceRadiusMeters: 250,
   tokenLifetimeSec: 60,
   graceSeconds: 15,
   minCommittedDays: 2,
@@ -45,6 +48,245 @@ export const DEFAULT_SYSTEM_CONFIG = {
   evidenceRetentionDays: 90,
   privacyNoticeVersion: 'v1.0',
   campusOverrides: {},
+}
+
+export const DEFAULT_CAMPUS_GEOFENCES = {
+  'lagos-main': { enabled: false, lat: 6.4281, lng: 3.4219, radiusMeters: 250 },
+  'abuja-annex': { enabled: false, lat: 9.0579, lng: 7.4951, radiusMeters: 250 },
+  'ibadan-hub': { enabled: false, lat: 7.42, lng: 3.9167, radiusMeters: 250 },
+}
+
+export function normalizeGeofenceConfig(geofence, slug = '') {
+  const fallback = DEFAULT_CAMPUS_GEOFENCES[slug] || {
+    enabled: false,
+    lat: 6.5244,
+    lng: 3.3792,
+    radiusMeters: 250,
+  }
+  if (!geofence || typeof geofence !== 'object') {
+    return { ...fallback }
+  }
+  const latNum = Number(geofence.lat)
+  const lngNum = Number(geofence.lng)
+  const radiusNum = Number(geofence.radiusMeters)
+  return {
+    enabled: Boolean(geofence.enabled),
+    lat: Number.isFinite(latNum) && latNum >= -90 && latNum <= 90 ? latNum : fallback.lat,
+    lng: Number.isFinite(lngNum) && lngNum >= -180 && lngNum <= 180 ? lngNum : fallback.lng,
+    radiusMeters:
+      Number.isFinite(radiusNum) && radiusNum >= 10 && radiusNum <= 50000
+        ? Math.round(radiusNum)
+        : fallback.radiusMeters,
+  }
+}
+
+function recentWorkdayISO(now, daysBack) {
+  const d = new Date(now)
+  d.setDate(now.getDate() - daysBack)
+  if (d.getDay() === 0) {
+    d.setDate(d.getDate() - 1)
+  }
+  return isoDate(d)
+}
+
+export function buildSeedLogbooks(now = new Date()) {
+  const d10 = recentWorkdayISO(now, 10)
+  const d7 = recentWorkdayISO(now, 7)
+  const d4 = recentWorkdayISO(now, 4)
+  const d1 = recentWorkdayISO(now, 1)
+  const d2 = recentWorkdayISO(now, 2)
+
+  return [
+    {
+      id: 'lb-seed-1',
+      userId: 'u-adaeze',
+      personId: 'p0',
+      internName: 'Adaeze Okafor',
+      studentRef: 'IAS-2026-0001',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Data & Analytics',
+      date: d10,
+      title: 'PostgreSQL schema audit & attendance data cleaning',
+      summary:
+        'Audited check-in/check-out records for null exit timestamps, standardized ISO date formatting, and built reusable SQL data-quality checks for weekly exports.',
+      tasks:
+        'Audited check-in/check-out records for null exit timestamps, standardized ISO date formatting, and built reusable SQL data-quality checks for weekly exports.',
+      skills: ['SQL', 'PostgreSQL', 'Data Cleaning'],
+      skillTags: ['SQL', 'PostgreSQL', 'Data Cleaning'],
+      hours: 7.5,
+      blockers: '',
+      learnings:
+        'Learned how to isolate duplicate scan attempts using window functions before aggregating daily hours.',
+      status: 'approved',
+      feedback: 'Clear query structure and solid edge-case documentation.',
+      reviewedById: 'u-supervisor',
+      reviewedBy: 'Chukwuma Nwankwo',
+      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedAt: `${d10}T17:15:00.000Z`,
+      signedOffAt: `${d10}T17:15:00.000Z`,
+      submittedAt: `${d10}T16:40:00.000Z`,
+      createdAt: `${d10}T16:30:00.000Z`,
+      updatedAt: `${d10}T17:15:00.000Z`,
+    },
+    {
+      id: 'lb-seed-2',
+      userId: 'u-adaeze',
+      personId: 'p0',
+      internName: 'Adaeze Okafor',
+      studentRef: 'IAS-2026-0001',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Data & Analytics',
+      date: d7,
+      title: 'Rolling 14-day punctuality cohort analysis',
+      summary:
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Lagos Main, Abuja Annex, and Ibadan Hub cohorts.',
+      tasks:
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Lagos Main, Abuja Annex, and Ibadan Hub cohorts.',
+      skills: ['Python', 'Pandas', 'Cohort Analysis'],
+      skillTags: ['Python', 'Pandas', 'Cohort Analysis'],
+      hours: 8,
+      blockers: '',
+      learnings:
+        'Observed that mid-week sessions consistently show higher on-time rates than Monday check-in windows.',
+      status: 'approved',
+      feedback: 'Great analytical breakdown of morning check-in distributions.',
+      reviewedById: 'u-supervisor',
+      reviewedBy: 'Chukwuma Nwankwo',
+      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedAt: `${d7}T17:20:00.000Z`,
+      signedOffAt: `${d7}T17:20:00.000Z`,
+      submittedAt: `${d7}T16:45:00.000Z`,
+      createdAt: `${d7}T16:25:00.000Z`,
+      updatedAt: `${d7}T17:20:00.000Z`,
+    },
+    {
+      id: 'lb-seed-3',
+      userId: 'u-adaeze',
+      personId: 'p0',
+      internName: 'Adaeze Okafor',
+      studentRef: 'IAS-2026-0001',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Data & Analytics',
+      date: d4,
+      title: 'Lagos Main weekly attendance KPI scorecard draft',
+      summary:
+        'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
+      tasks:
+        'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
+      skills: ['Power BI', 'DAX', 'Data Visualization'],
+      skillTags: ['Power BI', 'DAX', 'Data Visualization'],
+      hours: 7,
+      blockers: 'Pending final October baseline totals from Operations.',
+      learnings:
+        'Practiced structuring DAX measures for excused leave vs unexcused absence denominators.',
+      status: 'revision',
+      feedback:
+        'Please attach the comparative October baseline percentages before final sign-off.',
+      reviewedById: 'u-supervisor',
+      reviewedBy: 'Chukwuma Nwankwo',
+      reviewedByEmail: 'supervisor@ias.edu',
+      reviewedAt: `${d4}T17:30:00.000Z`,
+      submittedAt: `${d4}T16:50:00.000Z`,
+      createdAt: `${d4}T16:35:00.000Z`,
+      updatedAt: `${d4}T17:30:00.000Z`,
+    },
+    {
+      id: 'lb-seed-4',
+      userId: 'u-adaeze',
+      personId: 'p0',
+      internName: 'Adaeze Okafor',
+      studentRef: 'IAS-2026-0001',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Data & Analytics',
+      date: d1,
+      title: 'Automated anomaly flagging & ETL validation tests',
+      summary:
+        'Implemented automated checks for missing check-out recovery, late-window variance, and duplicate token redemption logs.',
+      tasks:
+        'Implemented automated checks for missing check-out recovery, late-window variance, and duplicate token redemption logs.',
+      skills: ['ETL', 'Data Validation', 'Python'],
+      skillTags: ['ETL', 'Data Validation', 'Python'],
+      hours: 8,
+      blockers: '',
+      learnings:
+        'Verified deterministic test fixtures make regression testing attendance rules much faster.',
+      status: 'submitted',
+      feedback: '',
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedByEmail: null,
+      reviewedAt: null,
+      submittedAt: `${d1}T16:45:00.000Z`,
+      createdAt: `${d1}T16:30:00.000Z`,
+      updatedAt: `${d1}T16:45:00.000Z`,
+    },
+    {
+      id: 'lb-seed-5',
+      userId: 'u-p1',
+      personId: 'p1',
+      internName: 'Tunde Bakare',
+      studentRef: 'IAS-2026-0002',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Product Design',
+      date: d1,
+      title: 'Kiosk QR display contrast & accessibility audit',
+      summary:
+        'Evaluated lobby kiosk typography and QR framing under afternoon glare and updated the high-contrast token countdown layout.',
+      tasks:
+        'Evaluated lobby kiosk typography and QR framing under afternoon glare and updated the high-contrast token countdown layout.',
+      skills: ['Figma', 'Accessibility', 'Design Systems'],
+      skillTags: ['Figma', 'Accessibility', 'Design Systems'],
+      hours: 8,
+      blockers: '',
+      learnings:
+        'Increasing quiet-zone padding around the rotating QR code improves mobile scan lock speed.',
+      status: 'submitted',
+      feedback: '',
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedByEmail: null,
+      reviewedAt: null,
+      submittedAt: `${d1}T16:50:00.000Z`,
+      createdAt: `${d1}T16:20:00.000Z`,
+      updatedAt: `${d1}T16:50:00.000Z`,
+    },
+    {
+      id: 'lb-seed-6',
+      userId: 'u-p2',
+      personId: 'p2',
+      internName: 'Zainab Yusuf',
+      studentRef: 'IAS-2026-0003',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Data & Analytics',
+      date: d2,
+      title: 'Exception queue turnaround latency report',
+      summary:
+        'Analyzed average time-to-resolution across correction, leave, and device approval exceptions over the last 30 days.',
+      tasks:
+        'Analyzed average time-to-resolution across correction, leave, and device approval exceptions over the last 30 days.',
+      skills: ['SQL', 'KPI Modeling', 'Reporting'],
+      skillTags: ['SQL', 'KPI Modeling', 'Reporting'],
+      hours: 7.5,
+      blockers: 'Confirming holiday exclusion rules for regional campuses.',
+      learnings:
+        'Separating device approvals from attendance corrections gives clearer SLA visibility.',
+      status: 'submitted',
+      feedback: '',
+      reviewedById: null,
+      reviewedBy: null,
+      reviewedByEmail: null,
+      reviewedAt: null,
+      submittedAt: `${d2}T16:55:00.000Z`,
+      createdAt: `${d2}T16:30:00.000Z`,
+      updatedAt: `${d2}T16:55:00.000Z`,
+    },
+  ]
 }
 
 export const WINDOW = {
@@ -627,6 +869,7 @@ export function createSeedDatabase(now = new Date()) {
       timezone: 'Africa/Lagos',
       minDaysPerWeek: 2,
       crossMidnight: false,
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['lagos-main'] },
       status: 'active',
     },
     {
@@ -640,6 +883,7 @@ export function createSeedDatabase(now = new Date()) {
       timezone: 'Africa/Lagos',
       minDaysPerWeek: 2,
       crossMidnight: false,
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['abuja-annex'] },
       status: 'active',
     },
     {
@@ -653,6 +897,7 @@ export function createSeedDatabase(now = new Date()) {
       timezone: 'Africa/Lagos',
       minDaysPerWeek: 2,
       crossMidnight: false,
+      geofence: { ...DEFAULT_CAMPUS_GEOFENCES['ibadan-hub'] },
       status: 'active',
     },
   ]
@@ -1169,6 +1414,10 @@ export function createSeedDatabase(now = new Date()) {
     drills,
     retentionRuns: [],
     satisfactionRatings,
+    logbooks: buildSeedLogbooks(now),
+    breaksByUser: {},
+    certificates: [],
+    webhooks: [],
     auditLogs: [],
   }
 
@@ -1203,6 +1452,16 @@ export function ensureDbSchema(db) {
   db.systemConfig = {
     ...DEFAULT_SYSTEM_CONFIG,
     ...(db.systemConfig || {}),
+    requiredHours:
+      Number.isFinite(Number(db.systemConfig?.requiredHours)) && Number(db.systemConfig?.requiredHours) > 0
+        ? Number(db.systemConfig.requiredHours)
+        : DEFAULT_SYSTEM_CONFIG.requiredHours,
+    geofenceEnabled: Boolean(db.systemConfig?.geofenceEnabled),
+    geofenceRadiusMeters:
+      Number.isFinite(Number(db.systemConfig?.geofenceRadiusMeters)) &&
+      Number(db.systemConfig?.geofenceRadiusMeters) >= 10
+        ? Number(db.systemConfig.geofenceRadiusMeters)
+        : DEFAULT_SYSTEM_CONFIG.geofenceRadiusMeters,
     campusOverrides: { ...(db.systemConfig?.campusOverrides || {}) },
   }
 
@@ -1215,6 +1474,7 @@ export function ensureDbSchema(db) {
     if (!c.status) c.status = 'active'
     if (c.minDaysPerWeek == null) c.minDaysPerWeek = 2
     if (c.crossMidnight == null) c.crossMidnight = false
+    c.geofence = normalizeGeofenceConfig(c.geofence, c.slug)
     // Strip legacy static seeded KPI numbers if they are leftover on disk
     delete c.expected
     delete c.present
@@ -1280,6 +1540,10 @@ export function ensureDbSchema(db) {
     ]
   }
   if (!Array.isArray(db.retentionRuns)) db.retentionRuns = []
+  if (!Array.isArray(db.logbooks)) db.logbooks = buildSeedLogbooks(now)
+  if (!db.breaksByUser || typeof db.breaksByUser !== 'object') db.breaksByUser = {}
+  if (!Array.isArray(db.certificates)) db.certificates = []
+  if (!Array.isArray(db.webhooks)) db.webhooks = []
   if (!Array.isArray(db.satisfactionRatings)) {
     db.satisfactionRatings = [
       { id: 'sat-1', userId: 'u-p1', campusId: 'lagos-main', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },

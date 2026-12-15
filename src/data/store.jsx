@@ -163,6 +163,53 @@ function normalizeSystemConfig(raw) {
   }
 }
 
+const DEFAULT_INSIGHTS = {
+  currentStreak: 0,
+  bestStreak: 0,
+  punctualityPct: 0,
+  totalHoursWorked: 0,
+  requiredHours: 240,
+  progressPct: 0,
+  milestones: [],
+  certificateCode: null,
+}
+
+const DEFAULT_BREAKS_TODAY = {
+  activeBreak: null,
+  breaks: [],
+  totalBreakMinutes: 0,
+}
+
+function normalizeInsights(raw) {
+  const src = raw?.insights || raw
+  if (!src || typeof src !== 'object') return { ...DEFAULT_INSIGHTS }
+  return {
+    ...DEFAULT_INSIGHTS,
+    ...src,
+    currentStreak: Number(src.currentStreak ?? 0) || 0,
+    bestStreak: Number(src.bestStreak ?? 0) || 0,
+    punctualityPct: Number(src.punctualityPct ?? 0) || 0,
+    totalHoursWorked: Number(src.totalHoursWorked ?? 0) || 0,
+    requiredHours: Number(src.requiredHours ?? DEFAULT_INSIGHTS.requiredHours) || DEFAULT_INSIGHTS.requiredHours,
+    progressPct: Number(src.progressPct ?? 0) || 0,
+    milestones: Array.isArray(src.milestones) ? src.milestones : [],
+    certificateCode: src.certificateCode || null,
+  }
+}
+
+function normalizeBreaksToday(raw) {
+  const src = raw?.breaksToday || raw
+  if (!src || typeof src !== 'object') return { ...DEFAULT_BREAKS_TODAY }
+  const breaks = Array.isArray(src.breaks) ? src.breaks : []
+  return {
+    ...DEFAULT_BREAKS_TODAY,
+    ...src,
+    activeBreak: src.activeBreak || breaks.find((b) => b && !b.endedAt && !b.endTime) || null,
+    breaks,
+    totalBreakMinutes: Number(src.totalBreakMinutes ?? 0) || 0,
+  }
+}
+
 function createInitialState() {
   return {
     authed: false,
@@ -182,6 +229,11 @@ function createInitialState() {
     requests: [],
     notifications: [],
     holidays: [],
+    insights: { ...DEFAULT_INSIGHTS },
+    breaksToday: { ...DEFAULT_BREAKS_TODAY },
+    logbooks: [],
+    logbookSummary: null,
+    sseConnected: false,
     systemConfig: DEFAULT_SYSTEM_CONFIG,
     offlineQueue: loadOfflineQueue(),
     clock: loadClock(),
@@ -314,10 +366,65 @@ export function StoreProvider({ children }) {
     }
   }, [])
 
+  const refreshInsights = useCallback(async () => {
+    if (!getAuthToken()) return null
+    try {
+      const res = await api.getMyInsights()
+      const normalized = normalizeInsights(res)
+      setState((s) => ({ ...s, insights: normalized }))
+      return normalized
+    } catch {
+      return null
+    }
+  }, [])
+
+  const refreshBreaksToday = useCallback(async () => {
+    if (!getAuthToken()) return null
+    try {
+      const res = await api.getMyBreaksToday()
+      const normalized = normalizeBreaksToday(res)
+      setState((s) => ({ ...s, breaksToday: normalized }))
+      return normalized
+    } catch {
+      return null
+    }
+  }, [])
+
+  const refreshLogbooks = useCallback(async (params) => {
+    if (!getAuthToken()) return []
+    try {
+      const res = await api.getMyLogbooks(params)
+      const items = Array.isArray(res)
+        ? res
+        : res?.logbooks || res?.entries || res?.items || []
+      const summary = res?.summary ?? res?.logbookSummary ?? null
+      setState((s) => ({
+        ...s,
+        logbooks: items,
+        logbookSummary: summary !== null ? summary : s.logbookSummary,
+      }))
+      return res
+    } catch {
+      return null
+    }
+  }, [])
+
   const refreshMe = useCallback(async () => {
     try {
       const myState = await api.getMyState()
       applyMyState(myState)
+      await Promise.allSettled([
+        api.getMyInsights().then((res) => {
+          if (res) {
+            setState((s) => ({ ...s, insights: normalizeInsights(res) }))
+          }
+        }),
+        api.getMyBreaksToday().then((res) => {
+          if (res) {
+            setState((s) => ({ ...s, breaksToday: normalizeBreaksToday(res) }))
+          }
+        }),
+      ])
       return myState
     } catch (err) {
       if (err.status === 401) {
@@ -488,6 +595,120 @@ export function StoreProvider({ children }) {
     window.addEventListener('online', handleOnline)
     return () => window.removeEventListener('online', handleOnline)
   }, [syncOfflineQueue])
+
+  /* Real-time Server-Sent Events stream */
+  useEffect(() => {
+    if (!state.authed || typeof EventSource === 'undefined') {
+      setState((s) => (s.sseConnected ? { ...s, sseConnected: false } : s))
+      return undefined
+    }
+
+    const token = getAuthToken()
+    if (!token) {
+      setState((s) => (s.sseConnected ? { ...s, sseConnected: false } : s))
+      return undefined
+    }
+
+    let closed = false
+    const es = new EventSource(api.getEventsStreamUrl())
+
+    const handleStreamEvent = (eventType) => {
+      if (closed) return
+      switch (eventType) {
+        case 'attendance.scan': {
+          const tasks = [refreshMe(), refreshNotifications()]
+          if (isSupervisorRole(roleRef.current)) {
+            tasks.push(refreshSupervisor(roleRef.current))
+          }
+          Promise.allSettled(tasks)
+          break
+        }
+        case 'break.updated': {
+          const tasks = [refreshBreaksToday()]
+          if (isSupervisorRole(roleRef.current)) {
+            tasks.push(refreshSupervisor(roleRef.current))
+          }
+          Promise.allSettled(tasks)
+          break
+        }
+        case 'logbook.submitted': {
+          const tasks = [refreshLogbooks(), refreshNotifications()]
+          if (isSupervisorRole(roleRef.current)) {
+            tasks.push(refreshSupervisor(roleRef.current))
+          }
+          Promise.allSettled(tasks)
+          break
+        }
+        case 'logbook.reviewed': {
+          Promise.allSettled([refreshLogbooks(), refreshInsights(), refreshNotifications()])
+          break
+        }
+        case 'exception.updated': {
+          const tasks = [refreshMe(), refreshNotifications()]
+          if (isSupervisorRole(roleRef.current)) {
+            tasks.push(refreshSupervisor(roleRef.current))
+          }
+          Promise.allSettled(tasks)
+          break
+        }
+        default:
+          break
+      }
+    }
+
+    es.onopen = () => {
+      if (!closed) {
+        setState((s) => (s.sseConnected ? s : { ...s, sseConnected: true }))
+      }
+    }
+
+    es.onerror = () => {
+      if (!closed) {
+        setState((s) => (s.sseConnected ? { ...s, sseConnected: false } : s))
+      }
+    }
+
+    const eventTypes = [
+      'attendance.scan',
+      'break.updated',
+      'logbook.submitted',
+      'logbook.reviewed',
+      'exception.updated',
+    ]
+
+    const listeners = eventTypes.map((type) => {
+      const fn = () => handleStreamEvent(type)
+      es.addEventListener(type, fn)
+      return [type, fn]
+    })
+
+    es.onmessage = (evt) => {
+      if (!evt?.data) return
+      try {
+        const parsed = JSON.parse(evt.data)
+        const type = parsed?.type || parsed?.event
+        if (type) handleStreamEvent(type)
+      } catch {
+        /* ignore heartbeat/non-JSON messages */
+      }
+    }
+
+    return () => {
+      closed = true
+      listeners.forEach(([type, fn]) => es.removeEventListener(type, fn))
+      es.close()
+      setState((s) => (s.sseConnected ? { ...s, sseConnected: false } : s))
+    }
+  }, [
+    state.authed,
+    state.role,
+    refreshMe,
+    refreshNotifications,
+    refreshSupervisor,
+    refreshBreaksToday,
+    refreshLogbooks,
+    refreshInsights,
+  ])
 
   const hydrateAfterAuth = useCallback(
     async (authResponse) => {
@@ -951,6 +1172,42 @@ export function StoreProvider({ children }) {
     [refreshMe, refreshSupervisor, showToast],
   )
 
+  const startBreak = useCallback(
+    async (label = 'Break') => {
+      const res = await api.startBreak(label)
+      if (res && (res.activeBreak !== undefined || Array.isArray(res.breaks))) {
+        setState((s) => ({ ...s, breaksToday: normalizeBreaksToday(res) }))
+      } else {
+        await refreshBreaksToday()
+      }
+      showToast('Break started')
+      return res
+    },
+    [refreshBreaksToday, showToast],
+  )
+
+  const endBreak = useCallback(async () => {
+    const res = await api.endBreak()
+    if (res && (res.activeBreak !== undefined || Array.isArray(res.breaks))) {
+      setState((s) => ({ ...s, breaksToday: normalizeBreaksToday(res) }))
+    } else {
+      await refreshBreaksToday()
+    }
+    refreshInsights()
+    showToast('Break ended')
+    return res
+  }, [refreshBreaksToday, refreshInsights, showToast])
+
+  const saveLogbook = useCallback(
+    async (payload) => {
+      const res = await api.saveLogbook(payload)
+      await Promise.allSettled([refreshLogbooks(), refreshInsights()])
+      showToast('Logbook entry saved')
+      return res
+    },
+    [refreshLogbooks, refreshInsights, showToast],
+  )
+
   /* ---------------- Supervisor Actions ---------------- */
 
   const decide = useCallback(
@@ -1119,6 +1376,12 @@ export function StoreProvider({ children }) {
     addRequest,
     withdrawRequest,
     requestDeviceRemoval,
+    refreshInsights,
+    refreshBreaksToday,
+    startBreak,
+    endBreak,
+    refreshLogbooks,
+    saveLogbook,
     refreshMe,
     refreshSupervisor,
     decide,

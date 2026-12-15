@@ -13,7 +13,10 @@ const api = apiModule.api || apiModule.default || apiModule
 
 const NAV = [
   { to: '/supervisor/roster', label: 'Roster', icon: 'users', match: ['/supervisor/roster', '/supervisor/person'] },
+  { to: '/supervisor/events', label: 'Events & Hackathons', icon: 'calendar', match: ['/supervisor/events'] },
   { to: '/supervisor/exceptions', label: 'Exceptions', icon: 'alert', match: ['/supervisor/exceptions'] },
+  { to: '/supervisor/analytics', label: 'Analytics', icon: 'zap', match: ['/supervisor/analytics'] },
+  { to: '/supervisor/logbooks', label: 'Logbooks', icon: 'pen', match: ['/supervisor/logbooks'] },
   { to: '/supervisor/reports', label: 'Reports', icon: 'file', match: ['/supervisor/reports'] },
   { to: '/supervisor/display', label: 'Display', icon: 'monitor', match: ['/supervisor/display'] },
 ]
@@ -139,7 +142,7 @@ async function authenticatedExport({ type, format, campus, date, fallbackCsv }) 
   return { usedFallback: false, filename }
 }
 
-export function SupervisorShell({ children, queueCount }) {
+export function SupervisorShell({ children, queueCount, active }) {
   const store = useStore()
   const rawUser = store.profile || store.user || {}
   const name = rawUser.name || 'Supervisor'
@@ -213,8 +216,10 @@ export function SupervisorShell({ children, queueCount }) {
     }
   }
 
+  const activeNav = active ? (active.startsWith('/') ? active : `/supervisor/${active}`) : undefined
+
   return (
-    <DesktopShell role={roleLabel(role)} nav={nav} user={user}>
+    <DesktopShell role={roleLabel(role)} nav={nav} active={activeNav} user={user}>
       <div
         className="row between mb-16"
         style={{ gap: 12, flexWrap: 'wrap', paddingBottom: 10, borderBottom: '1px solid var(--line)' }}
@@ -231,6 +236,32 @@ export function SupervisorShell({ children, queueCount }) {
           ) : (
             <span className="caption muted">
               Signed in as <strong className="ink">{roleLabel(role)}</strong> · {user.campus}
+            </span>
+          )}
+          {store.sseConnected && (
+            <span
+              className="badge"
+              style={{
+                background: 'var(--status-present-bg)',
+                color: 'var(--status-present-fg)',
+                border: '1px solid rgba(31, 111, 74, 0.25)',
+                fontWeight: 600,
+                gap: 6,
+              }}
+              title="Real-time SSE event stream active"
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: 'var(--status-present-fg)',
+                  boxShadow: '0 0 0 3px rgba(31, 111, 74, 0.18)',
+                  animation: 'pulse 2s ease-in-out infinite',
+                }}
+              />
+              Live · SSE
             </span>
           )}
         </div>
