@@ -27,14 +27,14 @@ const ADMIN_LANDING_ROLES = new Set([
 const ROLE_AUTHORITY_GUIDE = [
   {
     role: 'Super Admin',
-    email: 'superadmin@ias.org',
-    access: 'System genesis account — full platform control, creates/promotes Admins & users, permits events, and sets self-registration policy',
+    email: null,
+    access: 'First person to sign in becomes Super Admin (max 2 Super Admins) — full platform control, creates/promotes Admins & users with their real emails, permits events, and sets self-registration policy',
     tone: 'var(--teal-600)',
     bg: 'var(--teal-100)',
   },
   {
     role: 'Programme Admin',
-    email: 'admin@ias.org',
+    email: null,
     access: 'Permits events, configures programme rules, and manages campuses, cohorts & users',
     tone: 'var(--ink-800)',
     bg: '#eef1f3',
@@ -48,21 +48,21 @@ const ROLE_AUTHORITY_GUIDE = [
   },
   {
     role: 'Supervisor',
-    email: 'supervisor@ias.org',
+    email: null,
     access: 'Runs live check-in sessions, reviews roster/corrections, and proposes events',
     tone: 'var(--amber-600)',
     bg: 'var(--amber-100)',
   },
   {
     role: 'Auditor',
-    email: 'auditor@ias.org',
+    email: null,
     access: 'Read-only access to compliance metrics, attendance records, and audit logs',
     tone: 'var(--slate-700)',
     bg: '#eef1f3',
   },
   {
     role: 'Attendee / Internee',
-    email: 'attendee@ias.org',
+    email: null,
     access: 'Checks in on bound device, maintains logbook, and joins approved events',
     tone: 'var(--status-present-fg)',
     bg: 'var(--status-present-bg)',
@@ -152,16 +152,19 @@ export function Login() {
   const [guideOpen, setGuideOpen] = useState(true)
   const emailInputRef = useRef(null)
 
+  const needsSuperAdminSetup = Boolean(authConfig?.needsSuperAdminSetup)
   const registrationEnabled = Boolean(authConfig?.registrationEnabled)
-  const googleClientId =
-    authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+  const canShowCreateTab = needsSuperAdminSetup || registrationEnabled
 
   useEffect(() => {
-    if (!registrationEnabled && mode === 'register') {
+    if (!canShowCreateTab && mode === 'register') {
       setMode('signin')
       setRegError('')
     }
-  }, [registrationEnabled, mode])
+  }, [canShowCreateTab, mode])
+
+  const googleClientId =
+    authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
   useEffect(() => {
     if (mode !== 'signin' || !googleClientId) return
@@ -300,7 +303,26 @@ export function Login() {
     <div className="auth">
       <Logo />
       <div className="auth__main">
-        {registrationEnabled ? (
+        {needsSuperAdminSetup && (
+          <div
+            data-testid="genesis-superadmin-banner"
+            style={{
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--teal-600)',
+              background: 'var(--teal-100)',
+              color: 'var(--ink-900)',
+              fontSize: 13,
+              lineHeight: '19px',
+            }}
+          >
+            <strong>First-Time Setup:</strong> No Super Admin exists yet. Sign in with{' '}
+            <strong>your own working email or Google account</strong> — the first person to sign in
+            automatically becomes the <strong>Super Admin</strong>.
+          </div>
+        )}
+
+        {canShowCreateTab ? (
           <div
             className="segmented segmented--block"
             role="tablist"
@@ -322,7 +344,7 @@ export function Login() {
               className={mode === 'register' ? 'is-active' : ''}
               onClick={() => switchMode('register')}
             >
-              Create Account
+              {needsSuperAdminSetup ? 'Set Up Super Admin' : 'Create Account'}
             </button>
           </div>
         ) : (
@@ -343,12 +365,12 @@ export function Login() {
               </button>
             </div>
             <p className="caption muted" style={{ margin: 0, textAlign: 'center' }}>
-              New accounts are created by the Super Admin.
+              New accounts are created by the Super Admin using each user&apos;s real email.
             </p>
           </div>
         )}
 
-        {mode === 'signin' || !registrationEnabled ? (
+        {mode === 'signin' || !canShowCreateTab ? (
           <>
             <div className="stack stack-12">
               <h1 className="display-m">Sign in</h1>
@@ -597,12 +619,14 @@ export function Login() {
                   lineHeight: '17px',
                 }}
               >
-                <strong>System Genesis:</strong> Starts with <strong>Super Admin</strong> (
-                <span className="mono">superadmin@ias.org</span>), who creates Admins, Supervisors, and Attendees in D3
-                Users &amp; Devices (or enables self-registration).
+                <strong>System Genesis:</strong> The <strong>first person to sign in</strong> (with
+                any working email or Google account) automatically becomes <strong>Super Admin</strong>,
+                and then creates Admins, Supervisors, and Attendees with their real emails in{' '}
+                <strong>D3 Users &amp; Devices</strong> (or enables self-registration). Up to{' '}
+                <strong>2 Super Admins</strong> can exist.
               </div>
               <p className="caption muted" style={{ margin: 0, lineHeight: '17px' }}>
-                Each account opens its dedicated portal. Click any seeded email below to fill Sign In:
+                Each account opens only its own portal:
               </p>
               {ROLE_AUTHORITY_GUIDE.map((item) => (
                 <div

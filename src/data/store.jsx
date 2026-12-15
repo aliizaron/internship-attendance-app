@@ -263,6 +263,7 @@ function createInitialState() {
     authConfig: {
       googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
       googleEnabled: Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID),
+      needsSuperAdminSetup: false,
       registrationEnabled: false,
     },
   }
@@ -598,6 +599,21 @@ export function StoreProvider({ children }) {
           tasks.push(refreshSupervisor(roleRef.current))
         }
         await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
         showToast(
           remaining.length > 0
             ? `Synced ${synced} queued scan${synced === 1 ? '' : 's'}; ${remaining.length} still pending.`
@@ -791,6 +807,21 @@ export function StoreProvider({ children }) {
         tasks.push(refreshSupervisor(nextRole))
       }
       await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
 
       if (offlineQueueRef.current.length > 0) {
         syncOfflineQueue()
@@ -818,6 +849,7 @@ export function StoreProvider({ children }) {
               ...cfg,
               googleClientId,
               googleEnabled: Boolean(googleClientId),
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
               registrationEnabled: Boolean(cfg.registrationEnabled),
             },
             systemConfig: cfg.systemConfig
@@ -965,6 +997,21 @@ export function StoreProvider({ children }) {
       authConfig: s.authConfig,
       systemConfig: s.systemConfig,
     }))
+    api
+      .getAuthConfig()
+      .then((cfg) => {
+        if (!cfg) return
+        setState((s) => ({
+          ...s,
+          authConfig: {
+            ...s.authConfig,
+            ...cfg,
+            needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+            registrationEnabled: Boolean(cfg.registrationEnabled),
+          },
+        }))
+      })
+      .catch(() => {})
     showToast('Signed out')
   }, [showToast])
 
@@ -1002,6 +1049,21 @@ export function StoreProvider({ children }) {
           tasks.push(refreshSupervisor(roleRef.current))
         }
         await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
         return res
       } catch (err) {
         const isNetwork =
@@ -1079,6 +1141,21 @@ export function StoreProvider({ children }) {
         tasks.push(refreshSupervisor(roleRef.current))
       }
       await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
       return res
     },
     [refreshMe, refreshSupervisor],
@@ -1166,6 +1243,21 @@ export function StoreProvider({ children }) {
         tasks.push(refreshSupervisor(roleRef.current))
       }
       await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
       showToast('Request sent to your supervisor')
       return res
     },
@@ -1180,6 +1272,21 @@ export function StoreProvider({ children }) {
         tasks.push(refreshSupervisor(roleRef.current))
       }
       await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
       showToast('Request withdrawn')
       return res
     },
@@ -1194,6 +1301,21 @@ export function StoreProvider({ children }) {
         tasks.push(refreshSupervisor(roleRef.current))
       }
       await Promise.allSettled(tasks)
+      api
+        .getAuthConfig()
+        .then((cfg) => {
+          if (!cfg) return
+          setState((s) => ({
+            ...s,
+            authConfig: {
+              ...s.authConfig,
+              ...cfg,
+              needsSuperAdminSetup: Boolean(cfg.needsSuperAdminSetup),
+              registrationEnabled: Boolean(cfg.registrationEnabled),
+            },
+          }))
+        })
+        .catch(() => {})
       showToast('Removal request sent to your supervisor')
       return res
     },

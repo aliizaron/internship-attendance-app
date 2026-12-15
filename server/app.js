@@ -802,6 +802,7 @@ export function createApp() {
       googleClientId,
       googleEnabled: Boolean(googleClientId),
       googleEmailFallback: !process.env.GOOGLE_CLIENT_ID,
+      needsSuperAdminSetup: db.users.length === 0,
       registrationEnabled: Boolean(cfg.selfRegistrationEnabled),
       selfRegistrationRoles: ['internee', 'supervisor'],
       demoMode: false,
@@ -813,8 +814,10 @@ export function createApp() {
   /* ---------------- Authentication ---------------- */
 
   app.post('/api/auth/register', async (req, res) => {
-    const cfg = getEffectiveConfig(loadDb())
-    if (!cfg.selfRegistrationEnabled) {
+    const preDb = loadDb()
+    const cfg = getEffectiveConfig(preDb)
+    const isGenesis = preDb.users.length === 0
+    if (!isGenesis && !cfg.selfRegistrationEnabled) {
       return res.status(403).json({
         error:
           'Account creation is restricted. Ask your Super Admin to create your account or enable self-registration.',
@@ -867,7 +870,8 @@ export function createApp() {
 
     const result = await withDb((db) => {
       const dbCfg = getEffectiveConfig(db)
-      if (!dbCfg.selfRegistrationEnabled) {
+      const isFirstUser = db.users.length === 0
+      if (!isFirstUser && !dbCfg.selfRegistrationEnabled) {
         return {
           errorStatus: 403,
           error:
@@ -883,14 +887,19 @@ export function createApp() {
         }
       }
 
+      const assignedRole = isFirstUser ? 'super_admin' : rawRole
+
       const { user } = provisionUser(db, {
         email: normalizedEmail,
         name: cleanName,
-        role: rawRole,
+        role: assignedRole,
         campusName: campusRef,
         programme: cleanProgramme,
         phone: cleanPhone,
       })
+      if (isFirstUser) {
+        user.onboarded = true
+      }
 
       bindUserDevice(db, user, deviceId, deviceLabel)
       const nowISO = new Date().toISOString()
@@ -903,12 +912,14 @@ export function createApp() {
         actorEmail: user.email,
         actorRole: user.role,
         campusId: user.campusId,
-        action: 'auth.registered',
+        action: isFirstUser ? 'auth.genesis_super_admin' : 'auth.registered',
         category: 'Auth',
         targetType: 'user',
         targetId: user.id,
         target: user.email,
-        summary: `${user.email} registered as ${user.role}`,
+        summary: isFirstUser
+          ? `${user.email} claimed first-user Super Admin setup`
+          : `${user.email} registered as ${user.role}`,
         details: {
           userId: user.id,
           role: user.role,
@@ -960,11 +971,12 @@ export function createApp() {
 
     const result = await withDb((db) => {
       const cfg = getEffectiveConfig(db)
+      const isFirstUser = db.users.length === 0
       const existing = db.users.find((u) => normalizeEmail(u.email) === profile.email)
       if (existing && (existing.status === 'disabled' || existing.status === 'suspended')) {
         return { errorStatus: 403, error: 'Account is disabled' }
       }
-      if (!existing && !cfg.selfRegistrationEnabled) {
+      if (!existing && !isFirstUser && !cfg.selfRegistrationEnabled) {
         return {
           errorStatus: 403,
           error:
@@ -977,8 +989,12 @@ export function createApp() {
         : provisionUser(db, {
             email: profile.email,
             name: profile.name,
-            role: profile.role || 'internee',
+            role: isFirstUser ? 'super_admin' : profile.role || 'internee',
           })
+
+      if (isFirstUser && created) {
+        user.onboarded = true
+      }
 
       if (profile.name && !existing) {
         user.name = profile.name
@@ -1024,8 +1040,9 @@ export function createApp() {
     const nowMs = Date.now()
     const outcome = await withDb((db) => {
       const cfg = getEffectiveConfig(db)
+      const isFirstUser = db.users.length === 0
       const existing = db.users.find((u) => normalizeEmail(u.email) === normalizedEmail)
-      if (!existing && !cfg.selfRegistrationEnabled) {
+      if (!existing && !isFirstUser && !cfg.selfRegistrationEnabled) {
         return {
           errorStatus: 403,
           error: 'No account found for this email. Ask your Super Admin to create your account.',
@@ -1117,11 +1134,12 @@ export function createApp() {
       }
 
       const cfg = getEffectiveConfig(db)
+      const isFirstUser = db.users.length === 0
       const existing = db.users.find((u) => normalizeEmail(u.email) === verification.email)
       if (existing && (existing.status === 'disabled' || existing.status === 'suspended')) {
         return { errorStatus: 403, error: 'Account is disabled' }
       }
-      if (!existing && !cfg.selfRegistrationEnabled) {
+      if (!existing && !isFirstUser && !cfg.selfRegistrationEnabled) {
         return {
           errorStatus: 403,
           error: 'No account found for this email. Ask your Super Admin to create your account.',
@@ -1130,7 +1148,14 @@ export function createApp() {
 
       const { user, created } = existing
         ? { user: existing, created: false }
-        : provisionUser(db, { email: verification.email, name, role: 'internee' })
+        : provisionUser(db, {
+            email: verification.email,
+            name,
+            role: isFirstUser ? 'super_admin' : 'internee',
+          })
+      if (isFirstUser && created) {
+        user.onboarded = true
+      }
 
       if (created) {
         bindUserDevice(db, user, deviceId, deviceLabel)
@@ -5121,6 +5146,15 @@ export function createApp() {
         if (db.users.some((u) => normalizeEmail(u.email) === normalized)) {
           return { errorStatus: 409, error: 'A user with that email already exists' }
         }
+        if (role === 'super_admin') {
+          const superAdminCount = db.users.filter((u) => u.role === 'super_admin').length
+          if (superAdminCount >= 2) {
+            return {
+              errorStatus: 409,
+              error: 'Maximum of 2 Super Admins allowed in the system.',
+            }
+          }
+        }
         const scopeErr = assertTargetCampusAccess(db, req, campus)
         if (scopeErr) return scopeErr
 
@@ -5241,6 +5275,22 @@ export function createApp() {
           ['programme_admin', 'super_admin', 'auditor'].includes(normalizeRole(role))
         ) {
           return { errorStatus: 403, error: 'Campus Admins cannot assign Programme Admin or Auditor roles.' }
+        }
+
+        if (
+          role !== undefined &&
+          role === 'super_admin' &&
+          user.role !== 'super_admin'
+        ) {
+          const superAdminCount = db.users.filter(
+            (u) => u.role === 'super_admin' && u.id !== user.id,
+          ).length
+          if (superAdminCount >= 2) {
+            return {
+              errorStatus: 409,
+              error: 'Maximum of 2 Super Admins allowed in the system.',
+            }
+          }
         }
 
         if (name !== undefined && String(name).trim()) {

@@ -42,6 +42,11 @@ function accountStatusMeta(status) {
 export function TabUsers({ users, campuses, cohorts, access, store, onReload, settings: settingsProp }) {
   const { isAuditor, isCampusAdmin, isSuperAdmin, canWrite, campusScope } = access
   const assignableRoles = isSuperAdmin ? ALL_ROLES : NON_ADMIN_ROLES
+  const superAdminCount = useMemo(
+    () => (Array.isArray(users) ? users.filter((u) => u.role === 'super_admin').length : 0),
+    [users],
+  )
+  const superAdminLimitReached = superAdminCount >= 2
 
   const [localSettings, setLocalSettings] = useState(settingsProp || DEFAULT_SETTINGS)
   const [togglingSelfReg, setTogglingSelfReg] = useState(false)
@@ -262,8 +267,9 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
         <div className="inline-note inline-note--info" data-testid="admin-promotion-banner">
           <Icon name="zap" size={16} />
           <div>
-            <strong>Admin Promotion</strong> — Super Admin authority active. You can promote users to Campus Admin,
-            Programme Admin, or Super Admin.
+            <strong>Admin Promotion</strong> — Super Admin authority active (Super Admins:{' '}
+            <strong>{superAdminCount} / 2</strong>). You can promote users to Campus Admin,
+            Programme Admin, or a second Super Admin (maximum 2).
           </div>
         </div>
       ) : (
@@ -422,8 +428,15 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                             }
                           >
                             {assignableRoles.map((r) => (
-                              <option key={r} value={r}>
+                              <option
+                                key={r}
+                                value={r}
+                                disabled={r === 'super_admin' && displayRole !== 'super_admin' && superAdminLimitReached}
+                              >
                                 {ROLE_LABELS[r] || r}
+                                {r === 'super_admin' && displayRole !== 'super_admin' && superAdminLimitReached
+                                  ? ' (Max 2)'
+                                  : ''}
                               </option>
                             ))}
                           </select>
@@ -613,8 +626,15 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                     onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
                   >
                     {(!isSuperAdmin && ADMIN_ROLES.includes(form.role) ? ALL_ROLES : assignableRoles).map((r) => (
-                      <option key={r} value={r}>
+                      <option
+                        key={r}
+                        value={r}
+                        disabled={r === 'super_admin' && form.role !== 'super_admin' && superAdminLimitReached}
+                      >
                         {ROLE_LABELS[r] || r}
+                        {r === 'super_admin' && form.role !== 'super_admin' && superAdminLimitReached
+                          ? ' (Max 2)'
+                          : ''}
                       </option>
                     ))}
                   </select>

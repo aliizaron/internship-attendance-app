@@ -818,7 +818,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'superadmin@ias.org',
+      createdBy: 'system',
     },
     {
       id: 'hol-boxing-2026',
@@ -828,7 +828,7 @@ export function createSeedDatabase(now = new Date()) {
       campus: 'All campuses',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
-      createdBy: 'superadmin@ias.org',
+      createdBy: 'system',
     },
   ]
 
@@ -884,7 +884,7 @@ export function createSeedDatabase(now = new Date()) {
     kioskTokenRedemptions: [],
     idempotencyKeys: [],
     rateLimits: { otp: {}, scan: {} },
-    users: [buildSuperAdminUser(nowISO)],
+    users: [],
     roster: [],
     todayByUser: {},
     recordsByUser: {},
@@ -1022,13 +1022,10 @@ export function ensureDbSchema(db) {
   if (!Array.isArray(db.users)) db.users = []
   if (!Array.isArray(db.roster)) db.roster = []
 
-  // Upgrade legacy admin@ias.org if present; only inject Super Admin when db.users is empty
+  // Upgrade legacy admin@ias.org if present; leave users empty when uninitialized so first sign-in claims Super Admin
   const adminUser = db.users.find((u) => u.email?.toLowerCase() === 'admin@ias.org')
   if (adminUser && adminUser.role === 'admin') {
     adminUser.role = 'programme_admin'
-  }
-  if (db.users.length === 0) {
-    db.users.push(buildSuperAdminUser(nowISO))
   }
 
   // Enrich user & roster fields
