@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Avatar, Badge, Button, Empty, PhoneShell, Sheet, Stat } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { WINDOW, useStore } from '../data/store.jsx'
@@ -190,6 +190,10 @@ export function Home() {
   const [localActiveBreak, setLocalActiveBreak] = useState(null)
   const [localBreakMinutes, setLocalBreakMinutes] = useState(0)
   const [tickNow, setTickNow] = useState(() => Date.now())
+  const [eventsList, setEventsList] = useState([])
+  const [eventsLoading, setEventsLoading] = useState(true)
+  const [eventsError, setEventsError] = useState('')
+  const [eventActionBusyId, setEventActionBusyId] = useState(null)
 
   const todayISO = iso(now)
   const satisfactionStorageKey = `ias-satisfaction-${profile.id || 'me'}-${todayISO}`
@@ -205,6 +209,148 @@ export function Home() {
   useEffect(() => {
     setLocalQueue(readLocalOfflineQueue())
   }, [store.offlineQueue, store.lastScanResult])
+
+  const loadOpenEvents = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setEventsLoading(true)
+    setEventsError('')
+    try {
+      const res = await api.request('/api/events')
+      const raw = Array.isArray(res) ? res : res?.events || res?.items || []
+      const approved = raw.filter((ev) => {
+        if (!ev || ev.approved === false) return false
+        const appSt = String(ev.approvalStatus ?? ev.approval_status ?? '').trim().toLowerCase()
+        if (appSt) return appSt === 'approved'
+        const st = String(ev.status ?? '').trim().toLowerCase()
+        return !['pending_approval', 'rejected', 'unapproved', 'draft'].includes(st)
+      })
+      setEventsList(approved)
+    } catch (err) {
+      setEventsError(err?.message || 'Unable to load programmes and activities right now.')
+    } finally {
+      setEventsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadOpenEvents()
+  }, [loadOpenEvents, profile.id])
+
+  const sortedProgrammes = useMemo(() => {
+    return [...eventsList].sort((a, b) => {
+      const aLive = a.myRegistration?.activeSession ? 2 : a.myRegistration ? 1 : 0
+      const bLive = b.myRegistration?.activeSession ? 2 : b.myRegistration ? 1 : 0
+      if (aLive !== bLive) return bLive - aLive
+      return String(a.startDate || a.date || '').localeCompare(String(b.startDate || b.date || ''))
+    })
+  }, [eventsList])
+
+  const registeredProgrammeCount = useMemo(
+    () => eventsList.filter((ev) => Boolean(ev.myRegistration)).length,
+    [eventsList],
+  )
+
+  const handleProgrammeAction = async (ev) => {
+    if (!ev || eventActionBusyId) return
+    const reg = ev.myRegistration || null
+
+    if (reg?.activeSession) {
+      navigate(`/join/${encodeURIComponent(ev.code || ev.id)}`)
+      return
+    }
+
+    const hasRequiredFields =
+      !reg && Array.isArray(ev.customFields) && ev.customFields.some((f) => f.required)
+    if (hasRequiredFields) {
+      navigate(`/join/${encodeURIComponent(ev.code || ev.id)}`)
+      return
+    }
+
+    setEventActionBusyId(ev.id)
+    const defaultTrack = reg?.track || ev.tracks?.[0] || 'Participant'
+    try {
+      let res = null
+      try {
+        res = await api.request(`/api/events/${encodeURIComponent(ev.id)}/smart-scan`, {
+          method: 'POST',
+          body: {
+            code: ev.code || undefined,
+            passCode: reg?.passCode || undefined,
+            track: defaultTrack,
+            badgeType: defaultTrack,
+            role: defaultTrack,
+            method: reg ? 'home_quick_checkin' : 'home_quick_join',
+          },
+        })
+      } catch (smartErr) {
+        if (smartErr?.status !== 404) throw smartErr
+        let passCode = reg?.passCode
+        if (!reg) {
+          const regRes = await api.request(`/api/events/${encodeURIComponent(ev.id)}/register`, {
+            method: 'POST',
+            body: {
+              track: defaultTrack,
+              badgeType: defaultTrack,
+              role: defaultTrack,
+              customResponses: {},
+            },
+          })
+          passCode = regRes?.registration?.passCode || regRes?.passCode || passCode
+        }
+        res = await api.request(`/api/events/${encodeURIComponent(ev.id)}/checkin`, {
+          method: 'POST',
+          body: {
+            code: ev.code || undefined,
+            passCode: passCode || undefined,
+            method: reg ? 'home_quick_checkin' : 'home_quick_join',
+          },
+        })
+      }
+
+      if (
+        res?.status === 'needs_registration' ||
+        res?.requiresRegistration ||
+        res?.needsCustomFields ||
+        (Array.isArray(res?.missingFields) && res.missingFields.length > 0)
+      ) {
+        navigate(`/join/${encodeURIComponent(ev.code || ev.id)}`)
+        return
+      }
+
+      const updatedEvt = res?.event
+      const updatedReg = res?.attendee || res?.registration || updatedEvt?.myRegistration
+      if (updatedEvt || updatedReg) {
+        setEventsList((prev) =>
+          prev.map((item) =>
+            item.id === ev.id
+              ? {
+                  ...(updatedEvt || item),
+                  myRegistration: updatedReg || updatedEvt?.myRegistration || item.myRegistration,
+                }
+              : item,
+          ),
+        )
+      }
+
+      store.showToast(
+        reg ? `Marked Present in ${ev.title}` : `Joined & marked Present in ${ev.title}`,
+      )
+      loadOpenEvents({ silent: true })
+    } catch (err) {
+      const needsFields =
+        (err?.status === 400 || err?.status === 422) &&
+        (err?.data?.requiresRegistration ||
+          err?.data?.needsCustomFields ||
+          err?.data?.field ||
+          /missing required field|custom field|register first/i.test(err?.message || ''))
+      if (needsFields) {
+        navigate(`/join/${encodeURIComponent(ev.code || ev.id)}`)
+        return
+      }
+      store.showToast(err?.message || 'Could not check in to this programme right now')
+    } finally {
+      setEventActionBusyId(null)
+    }
+  }
 
   const offlineQueue = Array.isArray(store.offlineQueue)
     ? store.offlineQueue
@@ -779,6 +925,199 @@ export function Home() {
             <span className="mono">{lastSuccessfulScan}</span>
           </div>
         </div>
+
+        <section
+          className="card card--flat mt-16 stack stack-12"
+          aria-label="My Programmes and Open Activities"
+          data-testid="home-programmes-section"
+        >
+          <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
+            <div>
+              <div className="eyebrow">My Programmes &amp; Open Activities</div>
+              <div className="caption muted" style={{ marginTop: 2 }}>
+                Pick the programme or activity you&apos;re in to mark yourself Present
+              </div>
+            </div>
+            <div className="row row-8" style={{ flex: 'none' }}>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => navigate('/scan')}
+                style={{ fontSize: 12 }}
+              >
+                Scan QR
+              </button>
+              <span className="caption dim" aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => navigate('/events')}
+                style={{ fontSize: 12 }}
+              >
+                All
+              </button>
+            </div>
+          </div>
+
+          {!eventsLoading && !eventsError && sortedProgrammes.length > 0 && (
+            <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+              {registeredProgrammeCount > 0 && (
+                <span
+                  className="badge"
+                  style={{
+                    background: 'var(--teal-100)',
+                    color: 'var(--teal-600)',
+                    fontWeight: 600,
+                  }}
+                >
+                  {registeredProgrammeCount} Registered
+                </span>
+              )}
+              <span className="badge badge--manual">
+                {sortedProgrammes.length} Approved Open
+              </span>
+            </div>
+          )}
+
+          {eventsLoading ? (
+            <div className="caption muted" style={{ padding: '8px 0' }}>
+              Loading open programmes &amp; activities…
+            </div>
+          ) : eventsError ? (
+            <div className="inline-note inline-note--warn" style={{ justifyContent: 'space-between' }}>
+              <span>{eventsError}</span>
+              <button type="button" className="text-btn" onClick={() => loadOpenEvents()}>
+                Retry
+              </button>
+            </div>
+          ) : sortedProgrammes.length === 0 ? (
+            <div className="caption muted" style={{ padding: '6px 0' }}>
+              No approved programmes or activities are open yet. Have an event QR?{' '}
+              <button type="button" className="text-btn" onClick={() => navigate('/scan')}>
+                Scan now
+              </button>
+              .
+            </div>
+          ) : (
+            <div className="stack stack-12">
+              {sortedProgrammes.map((ev) => {
+                const reg = ev.myRegistration || null
+                const isPresent = Boolean(reg?.activeSession)
+                const isRegistered = Boolean(reg)
+                const isBusy = eventActionBusyId === ev.id
+                const dateLabel = ev.startDate || ev.date
+                  ? shortDate(parseISO(String(ev.startDate || ev.date).slice(0, 10)))
+                  : ''
+                const timeLabel =
+                  ev.startTime && ev.endTime ? `${ev.startTime}–${ev.endTime}` : ev.startTime || ''
+
+                return (
+                  <div
+                    key={ev.id}
+                    data-testid={`home-programme-card-${ev.code || ev.id}`}
+                    style={{
+                      padding: 12,
+                      borderRadius: 'var(--radius-md)',
+                      border: isPresent
+                        ? '1.5px solid #b6dac5'
+                        : isRegistered
+                          ? '1.5px solid var(--teal-600)'
+                          : '1px solid var(--line)',
+                      background: isPresent
+                        ? '#f2faf5'
+                        : isRegistered
+                          ? 'rgba(14, 77, 92, 0.04)'
+                          : 'var(--paper)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+                        <span
+                          className="caption strong"
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 'var(--radius-full)',
+                            background: isRegistered ? 'var(--teal-100)' : '#fff',
+                            color: isRegistered ? 'var(--teal-600)' : 'var(--slate-700)',
+                            border: '1px solid var(--line)',
+                            textTransform: 'capitalize',
+                          }}
+                        >
+                          {ev.type || 'Event'}
+                        </span>
+                        {ev.durationLabel && (
+                          <span className="caption muted">{ev.durationLabel}</span>
+                        )}
+                      </div>
+
+                      {isPresent ? (
+                        <Badge status="present">Present</Badge>
+                      ) : isRegistered ? (
+                        <span
+                          className="badge"
+                          style={{
+                            background: 'var(--teal-100)',
+                            color: 'var(--teal-600)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          In This Programme
+                        </span>
+                      ) : (
+                        <span className="badge badge--manual">Open</span>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="body strong ink">{ev.title}</div>
+                      <div className="caption muted" style={{ marginTop: 2 }}>
+                        {[ev.venue, dateLabel, timeLabel].filter(Boolean).join(' · ')}
+                      </div>
+                    </div>
+
+                    {isPresent ? (
+                      <div className="row row-8">
+                        <Button
+                          variant="secondary"
+                          onClick={() => navigate(`/join/${encodeURIComponent(ev.code || ev.id)}`)}
+                          style={{ flex: 1, height: 38, fontSize: 13 }}
+                        >
+                          <Icon name="checkCircle" size={15} />
+                          Present · View Pass
+                        </Button>
+                      </div>
+                    ) : isRegistered ? (
+                      <Button
+                        variant="primary"
+                        block
+                        loading={isBusy}
+                        disabled={Boolean(eventActionBusyId) && !isBusy}
+                        onClick={() => handleProgrammeAction(ev)}
+                        style={{ height: 40, fontSize: 13 }}
+                      >
+                        In This Programme · Mark Present
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        block
+                        loading={isBusy}
+                        disabled={Boolean(eventActionBusyId) && !isBusy}
+                        onClick={() => handleProgrammeAction(ev)}
+                        style={{ height: 40, fontSize: 13 }}
+                      >
+                        Join &amp; Check In
+                      </Button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
 
         <div className="card card--flat mt-16">
           <div className="row between" style={{ gap: 12, marginBottom: 12 }}>

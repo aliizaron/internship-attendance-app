@@ -514,23 +514,18 @@ export function Login() {
                 </select>
               </Field>
 
-              <div className="field">
-                <span className="field__label">Account Type</span>
-                <div className="segmented segmented--block" role="radiogroup" aria-label="Account Type">
-                  {ACCOUNT_TYPES.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={regRole === opt.value}
-                      className={regRole === opt.value ? 'is-active' : ''}
-                      onClick={() => setRegRole(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              {!needsSuperAdminSetup && (
+                <div
+                  className="inline-note inline-note--info"
+                  style={{ fontSize: 12.5, lineHeight: '18px' }}
+                >
+                  <Icon name="lock" size={15} />
+                  <span>
+                    Self-registration creates an <strong>Attendee / Member</strong> account. Admins,
+                    Supervisors, and Auditors are registered manually by their superiors.
+                  </span>
                 </div>
-              </div>
+              )}
 
               {regError && (
                 <div className="inline-note inline-note--error">

@@ -804,7 +804,7 @@ export function createApp() {
       googleEmailFallback: !process.env.GOOGLE_CLIENT_ID,
       needsSuperAdminSetup: db.users.length === 0,
       registrationEnabled: Boolean(cfg.selfRegistrationEnabled),
-      selfRegistrationRoles: ['internee', 'supervisor'],
+      selfRegistrationRoles: ['internee'],
       demoMode: false,
       roles: VALID_ROLES,
       privacyNoticeVersion: cfg.privacyNoticeVersion || 'v1.0',
@@ -848,14 +848,20 @@ export function createApp() {
       role == null || String(role).trim() === ''
         ? 'internee'
         : String(role).trim().toLowerCase()
-    if (rawRole !== 'internee' && rawRole !== 'supervisor') {
-      const isPrivileged = ['super_admin', 'programme_admin', 'admin', 'campus_admin', 'auditor', 'kiosk'].includes(
-        rawRole,
-      )
-      return res.status(isPrivileged ? 403 : 400).json({
-        error: isPrivileged
-          ? 'Self-registration cannot assign administrative or privileged roles.'
-          : "Role must be 'internee' or 'supervisor'.",
+    if (!isGenesis && rawRole !== 'internee') {
+      const isManualSuperiorRole = [
+        'super_admin',
+        'programme_admin',
+        'admin',
+        'campus_admin',
+        'supervisor',
+        'auditor',
+        'kiosk',
+      ].includes(rawRole)
+      return res.status(isManualSuperiorRole ? 403 : 400).json({
+        error: isManualSuperiorRole
+          ? 'Admins, Supervisors, and Auditors must be registered manually by their superiors.'
+          : "Self-registration is only available for Attendees / Members ('internee').",
       })
     }
 
@@ -955,11 +961,10 @@ export function createApp() {
       if (!isValidEmail(email)) {
         return res.status(400).json({ error: 'Enter a valid email address.' })
       }
-      const requestedRole = role ? String(role).trim().toLowerCase() : 'internee'
       profile = {
         email: normalizeEmail(email),
         name: name ? String(name).trim() : null,
-        role: requestedRole === 'supervisor' ? 'supervisor' : 'internee',
+        role: 'internee',
       }
     } else {
       return res.status(400).json({

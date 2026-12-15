@@ -14,6 +14,7 @@ import { Requests } from './screens/Requests.jsx'
 import { Profile } from './screens/Profile.jsx'
 import { Logbook } from './screens/Logbook.jsx'
 import { Events } from './screens/Events.jsx'
+import { JoinEvent } from './screens/JoinEvent.jsx'
 import { VerifyCert } from './screens/VerifyCert.jsx'
 import { Roster } from './screens/supervisor/Roster.jsx'
 import { Exceptions } from './screens/supervisor/Exceptions.jsx'
@@ -28,8 +29,9 @@ import { AdminDashboard } from './screens/admin/AdminDashboard.jsx'
 const Scanner = lazy(() => import('./screens/Scanner.jsx').then((m) => ({ default: m.Scanner })))
 const Kiosk = lazy(() => import('./screens/Kiosk.jsx').then((m) => ({ default: m.Kiosk })))
 
-const INTERNEE_ROUTES = ['/', '/home', '/logbook', '/events', '/requests', '/history', '/schedule', '/profile', '/scan', '/result', '/days', '/welcome']
+const INTERNEE_ROUTES = ['/', '/home', '/logbook', '/events', '/join', '/requests', '/history', '/schedule', '/profile', '/scan', '/result', '/days', '/welcome']
 const PUBLIC = ['/login', '/verify', '/kiosk', '/verify-cert']
+const PENDING_JOIN_KEY = 'ias-pending-join'
 
 function RouteFallback() {
   return (
@@ -57,11 +59,36 @@ function Screens() {
 
   useEffect(() => {
     if (loading) return
-    if (!authed && !isPublicPath(path)) {
-      navigate('/login')
+    const isJoinPath = path === '/join' || path.startsWith('/join/')
+    if (!authed) {
+      if (isJoinPath) {
+        try {
+          sessionStorage.setItem(PENDING_JOIN_KEY, rawPath)
+        } catch {
+          /* ignore storage errors */
+        }
+      }
+      if (!isPublicPath(path)) {
+        navigate('/login')
+      }
       return
     }
-    if (!authed) return
+
+    try {
+      const pendingJoin = sessionStorage.getItem(PENDING_JOIN_KEY)
+      if (pendingJoin && pendingJoin.startsWith('/join')) {
+        sessionStorage.removeItem(PENDING_JOIN_KEY)
+        if (rawPath !== pendingJoin) {
+          navigate(pendingJoin)
+          return
+        }
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+
+    if (isJoinPath) return
+
     // Strict 1-role = 1-portal route isolation
     if (isPublicPath(path)) return
     if (isInternee) {
@@ -72,7 +99,7 @@ function Screens() {
     } else if (isAdminRole) {
       if (!(path === '/admin' || path.startsWith('/admin/'))) navigate('/admin')
     }
-  }, [path, authed, loading, isInternee, isSupervisorOnly, isAdminRole])
+  }, [path, rawPath, authed, loading, isInternee, isSupervisorOnly, isAdminRole])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -92,6 +119,13 @@ function Screens() {
   if (path === '/verify') return <Verify />
 
   if (!authed) return <Login />
+
+  if (path === '/join' || path.startsWith('/join/')) {
+    const joinCode = path.startsWith('/join/')
+      ? decodeURIComponent(path.slice('/join/'.length).split('/')[0] || '')
+      : ''
+    return <JoinEvent code={joinCode} rawPath={rawPath} />
+  }
 
   if (path === '/home' || path === '/') {
     if (isAdminRole) return <AdminDashboard />

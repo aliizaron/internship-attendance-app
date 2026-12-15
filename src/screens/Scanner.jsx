@@ -4,6 +4,7 @@ import { Button, Field, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
+import api from '../lib/api.js'
 
 const SCAN_INTERVAL_MS = 120
 const OFFLINE_QUEUE_KEY = 'ias-offline-queue-v1'
@@ -49,6 +50,87 @@ function readDeepLinkToken() {
     if (searchToken && searchToken.trim()) return searchToken.trim()
   }
   return ''
+}
+
+function parseSmartEventQR(rawInput) {
+  if (!rawInput) return null
+  const raw = String(rawInput).trim()
+  if (!raw) return null
+
+  const joinHashIdx = raw.indexOf('#/join/')
+  if (joinHashIdx >= 0) {
+    return { kind: 'join-route', route: raw.slice(joinHashIdx + 1) }
+  }
+  if (raw.startsWith('/join/')) {
+    return { kind: 'join-route', route: raw }
+  }
+  if (raw === '#/join' || raw.endsWith('#/join')) {
+    return { kind: 'join-route', route: '/join' }
+  }
+
+  let token = ''
+  let eventId = ''
+  let eventCode = ''
+
+  if (raw.startsWith('evtk.') || raw.startsWith('evtjoin.')) {
+    token = raw
+  } else if (raw.startsWith('{')) {
+    try {
+      const obj = JSON.parse(raw)
+      const cand = String(obj?.token || obj?.qrToken || obj?.t || '').trim()
+      if (cand.startsWith('evtk.') || cand.startsWith('evtjoin.')) {
+        token = cand
+        eventId = String(obj?.eventId || '').trim()
+        eventCode = String(obj?.eventCode || obj?.code || '').trim()
+      }
+    } catch {
+      /* ignore invalid JSON */
+    }
+  } else {
+    const qParts = []
+    const hashIdx = raw.indexOf('#')
+    if (hashIdx >= 0) {
+      const hashStr = raw.slice(hashIdx + 1)
+      const hqIdx = hashStr.indexOf('?')
+      if (hqIdx >= 0) qParts.push(new URLSearchParams(hashStr.slice(hqIdx + 1)))
+    }
+    const qIdx = raw.indexOf('?')
+    if (qIdx >= 0 && (hashIdx < 0 || qIdx < hashIdx)) {
+      const endIdx = hashIdx >= 0 ? hashIdx : raw.length
+      qParts.push(new URLSearchParams(raw.slice(qIdx + 1, endIdx)))
+    }
+
+    for (const sp of qParts) {
+      const candToken = String(sp.get('t') || sp.get('token') || sp.get('qr') || '').trim()
+      if (candToken.startsWith('evtk.') || candToken.startsWith('evtjoin.')) {
+        token = candToken
+      }
+      if (!eventId) eventId = String(sp.get('event') || sp.get('eventId') || '').trim()
+      if (!eventCode) eventCode = String(sp.get('code') || sp.get('eventCode') || '').trim()
+    }
+
+    if (!token) {
+      const tokenMatch = /(?:evtk|evtjoin)\.[A-Za-z0-9_.-]+/.exec(raw)
+      if (tokenMatch) token = tokenMatch[0]
+    }
+  }
+
+  if (!token) return null
+
+  if (!eventId) {
+    const parts = token.split('.')
+    if (parts.length >= 2 && parts[1]) {
+      eventId = parts[1]
+    }
+  }
+
+  return {
+    kind: 'smart-token',
+    token,
+    eventId,
+    eventCode,
+    raw,
+  }
 }
 
 export function Scanner({ mode = 'in' }) {
@@ -125,11 +207,94 @@ export function Scanner({ mode = 'in' }) {
     [store],
   )
 
+  const handleSmartEventQR = useCallback(
+    async (smart, rawPayload) => {
+      if (smart.kind === 'join-route') {
+        stopStream()
+        processingRef.current = false
+        setSubmitting(false)
+        navigate(smart.route)
+        return
+      }
+
+      const targetId = smart.eventId || smart.eventCode
+      if (!targetId) {
+        stopStream()
+        processingRef.current = false
+        setSubmitting(false)
+        navigate(`/join?t=${encodeURIComponent(smart.token)}`)
+        return
+      }
+
+      try {
+        const res = await api.request(`/api/events/${encodeURIComponent(targetId)}/smart-scan`, {
+          method: 'POST',
+          body: {
+            token: smart.token,
+            ...(smart.token && smart.token.startsWith('evtk.') ? { qrToken: smart.token } : {}),
+            qrPayload: rawPayload,
+            code: smart.eventCode || undefined,
+            method: 'qr_smart_scan',
+          },
+        })
+
+        if (
+          res?.status === 'needs_registration' ||
+          res?.requiresRegistration ||
+          res?.needsCustomFields ||
+          (Array.isArray(res?.missingFields) && res.missingFields.length > 0)
+        ) {
+          stopStream()
+          processingRef.current = false
+          setSubmitting(false)
+          navigate(
+            `/join/${encodeURIComponent(smart.eventCode || targetId)}?t=${encodeURIComponent(smart.token)}`,
+          )
+          return
+        }
+
+        stopStream()
+        processingRef.current = false
+        setSubmitting(false)
+        const evtTitle = res?.event?.title || 'programme'
+        const evtCode = res?.event?.code || smart.eventCode || targetId
+        store.showToast(res?.message || `Marked Present in ${evtTitle}`)
+        navigate(`/join/${encodeURIComponent(evtCode)}?checkedIn=1`)
+      } catch (err) {
+        const isExpiredOrForbidden =
+          err?.status === 403 ||
+          (err?.status === 400 && /expired|invalid|signature/i.test(err?.message || ''))
+        if (isExpiredOrForbidden) {
+          processingRef.current = false
+          setDetected(false)
+          setSubmitting(false)
+          store.showToast(err?.message || 'Event QR token is invalid or expired. Please rescan.')
+          return
+        }
+
+        // Fall back to #/join/:code for custom fields or if /smart-scan endpoint is unavailable (404)
+        stopStream()
+        processingRef.current = false
+        setSubmitting(false)
+        navigate(
+          `/join/${encodeURIComponent(smart.eventCode || targetId)}?t=${encodeURIComponent(smart.token)}`,
+        )
+      }
+    },
+    [stopStream, store],
+  )
+
   const submitScan = useCallback(
     async (payload) => {
       if (processingRef.current) return
       processingRef.current = true
       setSubmitting(true)
+
+      const smart = parseSmartEventQR(payload.qrPayload)
+      if (smart) {
+        await handleSmartEventQR(smart, payload.qrPayload)
+        return
+      }
 
       const idempotencyKey = payload.idempotencyKey || generateIdempotencyKey()
       const clientTime = payload.clientTime || formatClientTime()
@@ -196,7 +361,7 @@ export function Scanner({ mode = 'in' }) {
         store.showToast(err?.message || 'Scan failed. Please try again.')
       }
     },
-    [mode, store, queueOfflineScan],
+    [mode, store, queueOfflineScan, handleSmartEventQR],
   )
 
   // Support native camera deep-link (?t=t1....) on mount

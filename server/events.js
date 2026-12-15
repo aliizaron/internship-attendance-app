@@ -1521,7 +1521,10 @@ export function generateEventKioskToken(
   const expires_at = new Date(nextBucketSec * 1000).toISOString()
   const sig = signEventKioskBucket(event.id, bucket, qrRotationSeconds)
   const token = `evtk.${event.id}.${bucket}.${sig}`
-  const payload = `https://${host}/#/events?event=${encodeURIComponent(event.id)}&code=${encodeURIComponent(event.code || '')}&t=${encodeURIComponent(token)}`
+  const joinCode = event.code || ''
+  const joinUrl = `https://${host}/#/join/${encodeURIComponent(joinCode)}?t=${encodeURIComponent(token)}`
+  const smartPayload = joinUrl
+  const payload = `https://${host}/#/events?event=${encodeURIComponent(event.id)}&code=${encodeURIComponent(joinCode)}&t=${encodeURIComponent(token)}`
 
   const attendees = Array.isArray(event.attendees) ? event.attendees : []
   const activeNowCount = attendees.filter((a) => Boolean(a.activeSession)).length
@@ -1529,9 +1532,12 @@ export function generateEventKioskToken(
   return {
     eventId: event.id,
     eventCode: event.code,
+    joinCode,
     eventTitle: event.title,
     venue: event.venue,
     token,
+    joinUrl,
+    smartPayload,
     payload,
     qrRotationSeconds,
     expiresIn,
@@ -1545,7 +1551,14 @@ export function generateEventKioskToken(
 function extractEventKioskTokenString(rawInput) {
   if (!rawInput) return null
   if (typeof rawInput === 'object') {
-    const candidate = rawInput.token || rawInput.t || rawInput.kioskToken || rawInput.qrToken
+    const candidate =
+      rawInput.token ||
+      rawInput.t ||
+      rawInput.kioskToken ||
+      rawInput.qrToken ||
+      rawInput.smartPayload ||
+      rawInput.joinUrl ||
+      rawInput.payload
     return candidate ? extractEventKioskTokenString(String(candidate)) : null
   }
   const raw = String(rawInput).trim()
@@ -1558,7 +1571,7 @@ function extractEventKioskTokenString(rawInput) {
       return null
     }
   }
-  const match = /[?&#](?:t|token)=([^&\s]+)/i.exec(raw)
+  const match = /[?&#](?:t|token)=([^&\s#]+)/i.exec(raw)
   if (match?.[1]) {
     try {
       const decoded = decodeURIComponent(match[1])
@@ -1712,9 +1725,19 @@ export function registerEventRoutes(app, deps) {
   }
 
   function findEvent(events, idOrCode) {
-    const key = String(idOrCode || '')
+    const key = String(idOrCode || '').trim()
+    if (!key) return null
     const upper = key.toUpperCase()
-    return events.find((e) => e.id === key || String(e.code || '').toUpperCase() === upper) || null
+    const lower = key.toLowerCase()
+    return (
+      events.find((e) => e.id === key) ||
+      events.find(
+        (e) =>
+          String(e.id || '').trim().toLowerCase() === lower ||
+          String(e.code || '').trim().toUpperCase() === upper,
+      ) ||
+      null
+    )
   }
 
   function findAttendeeForUser(evt, user) {
@@ -3010,6 +3033,200 @@ export function registerEventRoutes(app, deps) {
       session: result.session,
       event: serializeEvent(result.evt, req.user),
     })
+  })
+
+  // Smart Event QR Join-or-CheckIn (supports both existing attendees and one-step join + check-in)
+  app.post('/api/events/:id/smart-scan', requireAuth, async (req, res) => {
+    const idOrCode = String(req.params.id || '')
+    const body = req.body || {}
+    const action =
+      body.action !== undefined && body.action !== null && String(body.action).trim() !== ''
+        ? String(body.action).trim().toLowerCase()
+        : 'checkin'
+    if (action !== 'checkin' && action !== 'checkout') {
+      return res.status(400).json({ error: 'Invalid action. Use "checkin" or "checkout".' })
+    }
+
+    const result = await withDb((db) => {
+      const events = ensureEvents(db)
+      const evt = findEvent(events, idOrCode)
+      if (!evt) return { error: 'Event not found.', status: 404 }
+      if (evt.approvalStatus !== 'approved') {
+        return {
+          error:
+            evt.approvalStatus === 'rejected'
+              ? 'This event has been rejected by Admin.'
+              : 'This event is awaiting Admin permission to start.',
+          status: 403,
+        }
+      }
+
+      const rawQrToken = body.qrToken !== undefined ? body.qrToken : body.kioskToken
+      const hasQrToken =
+        rawQrToken !== undefined &&
+        rawQrToken !== null &&
+        (typeof rawQrToken !== 'string' || rawQrToken.trim() !== '')
+      if (hasQrToken) {
+        const verified = verifyEventKioskToken(evt, rawQrToken)
+        if (!verified.valid) {
+          return { error: verified.error || 'Invalid or expired event kiosk token.', status: 400 }
+        }
+      }
+
+      evt.attendees = Array.isArray(evt.attendees) ? evt.attendees : []
+      const existingAttendee = findAttendeeForUser(evt, req.user)
+      const isOrganizer = EVENT_DESK_ROLES.has(getEventRole(req.user, evt))
+
+      // Case A: Already registered in this event
+      if (existingAttendee) {
+        if (action === 'checkout') {
+          const out = performCheckOut(db, evt, existingAttendee, req.user)
+          if (out.error) return out
+          return {
+            httpStatus: 200,
+            status: 'checked_out',
+            alreadyRegistered: true,
+            message: 'Checked out successfully.',
+            attendee: out.attendee,
+            session: out.session,
+            evt: out.evt,
+            mutated: true,
+          }
+        }
+
+        const today = todayIsoDate()
+        const activeDate =
+          existingAttendee.activeSession?.date ||
+          (existingAttendee.activeSession?.checkInAt
+            ? String(existingAttendee.activeSession.checkInAt).slice(0, 10)
+            : null)
+        if (existingAttendee.activeSession && activeDate === today) {
+          return {
+            httpStatus: 200,
+            status: 'already_checked_in',
+            alreadyRegistered: true,
+            message: 'Already checked in for today.',
+            attendee: existingAttendee,
+            evt,
+            mutated: false,
+          }
+        }
+
+        const checkedIn = performCheckIn(db, evt, existingAttendee, body, req.user, isOrganizer)
+        return {
+          httpStatus: 200,
+          status: 'checked_in',
+          alreadyRegistered: true,
+          message: 'Welcome back — marked Present!',
+          attendee: checkedIn.attendee,
+          evt: checkedIn.evt,
+          mutated: true,
+        }
+      }
+
+      // Case B: New participant (not registered yet)
+      if (action === 'checkout') {
+        return { error: 'You are not registered or checked in to this event.', status: 404 }
+      }
+      if (evt.capacity && evt.attendees.length >= evt.capacity) {
+        return { error: 'This event has reached full capacity.', status: 409 }
+      }
+      if (
+        body.customResponses !== undefined &&
+        body.customResponses !== null &&
+        (typeof body.customResponses !== 'object' || Array.isArray(body.customResponses))
+      ) {
+        return { error: 'customResponses must be an object mapping field keys to values.', status: 400 }
+      }
+
+      const customFields = normalizeCustomFields(evt.customFields)
+      const rawResponses =
+        body.customResponses && typeof body.customResponses === 'object' ? body.customResponses : {}
+      const missingFields = customFields.filter((field) => {
+        if (!field.required) return false
+        const val = rawResponses[field.key]
+        return val === undefined || val === null || (typeof val === 'string' && val.trim() === '')
+      })
+
+      if (missingFields.length > 0) {
+        return {
+          httpStatus: 200,
+          status: 'needs_registration',
+          alreadyRegistered: false,
+          missingFields,
+          evt,
+          mutated: false,
+        }
+      }
+
+      const validation = validateCustomResponses(customFields, rawResponses)
+      if (validation.error) {
+        return { error: validation.error, field: validation.field, status: 400 }
+      }
+
+      const newAttendee = createAttendeeRecord(evt, {
+        userId: req.user.id,
+        name: String(body.name || '').trim() || req.user.name || req.user.email,
+        email: req.user.email,
+        track:
+          String(body.track || body.badgeType || body.role || '').trim() ||
+          evt.tracks?.[0] ||
+          'Participant',
+        team: String(
+          body.team ||
+            body.teamName ||
+            body.organization ||
+            validation.cleaned.teamName ||
+            validation.cleaned.organization ||
+            '',
+        ).trim(),
+        customResponses: validation.cleaned,
+      })
+      evt.attendees.unshift(newAttendee)
+      logEventAudit(
+        db,
+        req.user,
+        'event.registered',
+        evt.id,
+        `Joined "${evt.title}" as ${newAttendee.track} via Smart QR`,
+      )
+      const checkedIn = performCheckIn(db, evt, newAttendee, body, req.user, isOrganizer)
+      return {
+        httpStatus: 201,
+        status: 'joined_and_checked_in',
+        alreadyRegistered: false,
+        message: 'Joined & marked Present!',
+        attendee: checkedIn.attendee,
+        evt: checkedIn.evt,
+        mutated: true,
+      }
+    })
+
+    if (result.error) {
+      return res.status(result.status).json({
+        error: result.error,
+        ...(result.field ? { field: result.field } : {}),
+      })
+    }
+
+    if (result.mutated) {
+      broadcastEvent?.('event.updated', {
+        eventId: result.evt.id,
+        ...(result.attendee ? { attendeeId: result.attendee.id } : {}),
+      })
+    }
+
+    const responseBody = {
+      status: result.status,
+      alreadyRegistered: result.alreadyRegistered,
+      event: serializeEvent(result.evt, req.user),
+    }
+    if (result.message) responseBody.message = result.message
+    if (result.attendee) responseBody.attendee = serializeAttendee(result.attendee)
+    if (result.session) responseBody.session = result.session
+    if (result.missingFields) responseBody.missingFields = result.missingFields
+
+    res.status(result.httpStatus).json(responseBody)
   })
 
   // Dedicated per-event rotating kiosk QR token (uses this event's intervalConfig.qrRotationSeconds)

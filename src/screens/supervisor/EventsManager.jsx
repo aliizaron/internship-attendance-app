@@ -1022,19 +1022,18 @@ function createInitialForm(defaultVenue = 'Kampala Central Office') {
   }
 }
 
-/* ---------------- Tab 4: Isolated Event Kiosk QR ---------------- */
+/* ---------------- Tab 4 & Share Modal: Smart Join & Attendance QR ---------------- */
 
-function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
-  const isApproved = event?.approvalStatus === 'approved'
+function useEventKioskToken(event, enabled) {
   const rotationSec = Number(event?.intervalConfig?.qrRotationSeconds) || 60
   const [tokenData, setTokenData] = useState(null)
-  const [loading, setLoading] = useState(isApproved)
+  const [loading, setLoading] = useState(Boolean(enabled))
   const [error, setError] = useState('')
   const [secondsLeft, setSecondsLeft] = useState(rotationSec)
   const effectiveRotationRef = useRef(rotationSec)
 
   const fetchToken = useCallback(async () => {
-    if (!event?.id || !isApproved) {
+    if (!event?.id || !enabled) {
       setLoading(false)
       return
     }
@@ -1045,8 +1044,9 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
       const rot = Number(data?.rotationSeconds ?? data?.qrRotationSeconds ?? rotationSec) || rotationSec
       effectiveRotationRef.current = rot
       setTokenData(data)
-      if (data?.expiresAt) {
-        const remain = Math.max(1, Math.round((new Date(data.expiresAt).getTime() - Date.now()) / 1000))
+      if (data?.expiresAt || data?.expires_at) {
+        const exp = data.expiresAt || data.expires_at
+        const remain = Math.max(1, Math.round((new Date(exp).getTime() - Date.now()) / 1000))
         setSecondsLeft(Math.min(rot, remain))
       } else {
         setSecondsLeft(rot)
@@ -1056,15 +1056,15 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
     } finally {
       setLoading(false)
     }
-  }, [event?.id, isApproved, rotationSec])
+  }, [event?.id, enabled, rotationSec])
 
   useEffect(() => {
-    if (!isApproved) return
+    if (!enabled) return
     fetchToken()
-  }, [fetchToken, isApproved])
+  }, [fetchToken, enabled])
 
   useEffect(() => {
-    if (!isApproved) return undefined
+    if (!enabled) return undefined
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -1075,7 +1075,125 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
       })
     }, 1000)
     return () => clearInterval(timer)
-  }, [fetchToken, isApproved])
+  }, [fetchToken, enabled])
+
+  const activeRotation = Number(tokenData?.rotationSeconds ?? rotationSec) || 60
+  return { tokenData, loading, error, secondsLeft, activeRotation, fetchToken }
+}
+
+function SmartJoinQrBox({ event, tokenData, loading, secondsLeft, activeRotation, onNotify }) {
+  const [copiedLink, setCopiedLink] = useState(false)
+  const shortCode = event?.code || event?.joinCode || ''
+  const fallbackJoinUrl =
+    typeof window !== 'undefined' && event?.id
+      ? `${window.location.origin}/#/events?event=${encodeURIComponent(event.id)}${shortCode ? `&code=${encodeURIComponent(shortCode)}` : ''}`
+      : ''
+  const joinUrl = tokenData?.joinUrl || tokenData?.payload || fallbackJoinUrl
+  const qrValue = tokenData ? (tokenData.joinUrl || tokenData.payload || tokenData.qrPayload || tokenData.token || '') : ''
+  const pct = Math.max(0, Math.min(100, Math.round((secondsLeft / activeRotation) * 100)))
+
+  const handleCopyJoinLink = async () => {
+    if (!joinUrl) return
+    try {
+      await navigator.clipboard.writeText(joinUrl)
+      setCopiedLink(true)
+      setTimeout(() => setCopiedLink(false), 1800)
+      onNotify?.('Copied Smart Join & Attendance link to clipboard.', 'info')
+    } catch {
+      onNotify?.(`Join link: ${joinUrl}`, 'info')
+    }
+  }
+
+  return (
+    <div
+      style={{
+        padding: 20,
+        borderRadius: 'var(--radius-lg, 14px)',
+        background: '#ffffff',
+        border: '2px solid var(--ink-900)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 12,
+      }}
+    >
+      {loading && !qrValue ? (
+        <div className="skeleton" style={{ width: 220, height: 220, borderRadius: 8 }} />
+      ) : qrValue ? (
+        <QRCodeSVG value={tokenData.joinUrl || tokenData.payload || qrValue} size={220} level="M" includeMargin />
+      ) : (
+        <div
+          style={{
+            width: 220,
+            height: 220,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--text-secondary)',
+            fontSize: 12,
+            textAlign: 'center',
+          }}
+        >
+          QR token unavailable
+        </div>
+      )}
+
+      <div
+        className="caption"
+        style={{
+          textAlign: 'center',
+          color: 'var(--ink-900)',
+          fontWeight: 500,
+          lineHeight: '18px',
+        }}
+      >
+        Participants scan to join (if new) or check in Present (if already registered).
+      </div>
+
+      {/* Countdown Bar */}
+      <div style={{ width: '100%' }}>
+        <div className="row between" style={{ fontSize: 11, marginBottom: 4 }}>
+          <span className="muted">Auto-rotates in</span>
+          <span className="mono strong" style={{ color: secondsLeft <= 10 ? 'var(--amber-600)' : 'var(--teal-600)' }}>
+            {secondsLeft}s / {activeRotation}s
+          </span>
+        </div>
+        <div
+          style={{
+            height: 6,
+            borderRadius: 'var(--radius-full)',
+            background: 'var(--paper)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: `${pct}%`,
+              height: '100%',
+              background: secondsLeft <= 10 ? 'var(--amber-500)' : 'var(--teal-600)',
+              transition: 'width 900ms linear',
+            }}
+          />
+        </div>
+      </div>
+
+      {joinUrl && (
+        <Button
+          variant="primary"
+          style={{ width: '100%', height: 34, fontSize: 12, padding: '0 12px' }}
+          onClick={handleCopyJoinLink}
+        >
+          <Icon name={copiedLink ? 'check' : 'qr'} size={14} />
+          {copiedLink ? 'Copied Join Link' : 'Copy Join Link'}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode, onNotify }) {
+  const isApproved = event?.approvalStatus === 'approved'
+  const { tokenData, loading, error, secondsLeft, activeRotation, fetchToken } = useEventKioskToken(event, isApproved)
 
   if (!isApproved) {
     return (
@@ -1093,15 +1211,7 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
     )
   }
 
-  const qrValue =
-    tokenData?.qrPayload ||
-    tokenData?.payload ||
-    tokenData?.token ||
-    tokenData?.qrValue ||
-    (event?.joinCode ? `event:${event.id}:${event.joinCode}` : '')
-
-  const activeRotation = Number(tokenData?.rotationSeconds ?? rotationSec) || 60
-  const pct = Math.max(0, Math.min(100, Math.round((secondsLeft / activeRotation) * 100)))
+  const shortCode = event?.code || event?.joinCode || ''
   const activeCount = tokenData?.activeNowCount ?? liveStats.checkedIn
 
   return (
@@ -1109,10 +1219,10 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
       <div className="row between" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <div>
           <h3 className="strong ink" style={{ fontSize: 16 }}>
-            Dedicated Event Kiosk QR
+            Smart Join &amp; Attendance QR
           </h3>
           <div className="caption muted">
-            Isolated rotating check-in QR for <strong>{event.title}</strong> — rotates every {activeRotation}s.
+            Rotating join &amp; check-in QR for <strong>{event.title}</strong> — rotates every {activeRotation}s.
           </div>
         </div>
         <div className="row row-8">
@@ -1143,67 +1253,14 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
           alignItems: 'center',
         }}
       >
-        {/* QR Display Box */}
-        <div
-          style={{
-            padding: 20,
-            borderRadius: 'var(--radius-lg, 14px)',
-            background: '#ffffff',
-            border: '2px solid var(--ink-900)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          {loading && !qrValue ? (
-            <div className="skeleton" style={{ width: 220, height: 220, borderRadius: 8 }} />
-          ) : qrValue ? (
-            <QRCodeSVG value={qrValue} size={220} level="M" includeMargin />
-          ) : (
-            <div
-              style={{
-                width: 220,
-                height: 220,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-secondary)',
-                fontSize: 12,
-                textAlign: 'center',
-              }}
-            >
-              QR token unavailable
-            </div>
-          )}
-
-          {/* Countdown Bar */}
-          <div style={{ width: '100%' }}>
-            <div className="row between" style={{ fontSize: 11, marginBottom: 4 }}>
-              <span className="muted">Auto-rotates in</span>
-              <span className="mono strong" style={{ color: secondsLeft <= 10 ? 'var(--amber-600)' : 'var(--teal-600)' }}>
-                {secondsLeft}s / {activeRotation}s
-              </span>
-            </div>
-            <div
-              style={{
-                height: 6,
-                borderRadius: 'var(--radius-full)',
-                background: 'var(--paper)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${pct}%`,
-                  height: '100%',
-                  background: secondsLeft <= 10 ? 'var(--amber-500)' : 'var(--teal-600)',
-                  transition: 'width 900ms linear',
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        <SmartJoinQrBox
+          event={event}
+          tokenData={tokenData}
+          loading={loading}
+          secondsLeft={secondsLeft}
+          activeRotation={activeRotation}
+          onNotify={onNotify}
+        />
 
         {/* Live Kiosk Telemetry */}
         <div className="stack stack-12">
@@ -1215,15 +1272,15 @@ function EventKioskQrTab({ event, liveStats, onCopyCode, copiedCode }) {
               border: '1px solid var(--line)',
             }}
           >
-            <div className="caption muted mb-4">Unique Event Join Code</div>
+            <div className="caption muted mb-4">Short Join Code</div>
             <div className="row between" style={{ alignItems: 'center', gap: 10 }}>
               <span
                 className="mono strong ink"
                 style={{ fontSize: 26, letterSpacing: '0.1em' }}
               >
-                {event.joinCode || '—'}
+                {shortCode || '—'}
               </span>
-              {event.joinCode && (
+              {shortCode && (
                 <Button
                   variant="secondary"
                   style={{ height: 32, fontSize: 12, padding: '0 12px' }}
@@ -1369,6 +1426,7 @@ export function EventsManager() {
   const [createForm, setCreateForm] = useState(() => createInitialForm(defaultCampus))
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [shareQrEvent, setShareQrEvent] = useState(null)
 
   const notify = useCallback(
     (text, tone = 'info') => {
@@ -2390,22 +2448,31 @@ export function EventsManager() {
               const pct = Math.min(100, Math.round((ev.activeNowCount / Math.max(ev.capacity, 1)) * 100))
               const dateRangeText = formatDateRange(ev.startDate, ev.endDate)
               const evRole = resolveEffectiveEventRole(ev, profile, role)
+              const selectCard = () => {
+                setSelectedEventId(ev.id)
+                setAttendeeStatusFilter('all')
+                setTrackFilter('All')
+                setAttendeeSearch('')
+                setNotice(null)
+              }
               return (
-                <button
+                <div
                   key={ev.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedEventId(ev.id)
-                    setAttendeeStatusFilter('all')
-                    setTrackFilter('All')
-                    setAttendeeSearch('')
-                    setNotice(null)
+                  role="button"
+                  tabIndex={0}
+                  onClick={selectCard}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      selectCard()
+                    }
                   }}
                   className="card card--flat"
                   style={{
                     textAlign: 'left',
                     width: '100%',
                     padding: 16,
+                    cursor: 'pointer',
                     borderColor: isSelected ? 'var(--teal-600)' : 'var(--line)',
                     background: isSelected ? 'var(--teal-100)' : 'var(--surface-card)',
                     boxShadow: isSelected ? '0 0 0 1px var(--teal-600)' : 'var(--shadow-1)',
@@ -2505,7 +2572,22 @@ export function EventsManager() {
                       />
                     </div>
                   </div>
-                </button>
+                  {ev.approvalStatus === 'approved' && (
+                    <div className="row end mt-10" style={{ justifyContent: 'flex-end' }}>
+                      <Button
+                        variant="secondary"
+                        style={{ height: 28, fontSize: 11, padding: '0 10px' }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setShareQrEvent(ev)
+                        }}
+                      >
+                        <Icon name="qr" size={12} />
+                        Share Join QR
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -2590,6 +2672,16 @@ export function EventsManager() {
                       <Icon name="download" size={15} />
                       Export CSV
                     </Button>
+                    {isEventApproved && (
+                      <Button
+                        variant="secondary"
+                        style={{ height: 38, fontSize: 13, padding: '0 14px' }}
+                        onClick={() => setShareQrEvent(selectedEvent)}
+                      >
+                        <Icon name="qr" size={15} />
+                        Share Join QR
+                      </Button>
+                    )}
                     <Button
                       variant="primary"
                       style={{ height: 38, fontSize: 13, padding: '0 14px' }}
@@ -3404,6 +3496,7 @@ export function EventsManager() {
                   liveStats={liveStats}
                   onCopyCode={handleCopyJoinCode}
                   copiedCode={copiedCode}
+                  onNotify={notify}
                 />
               )}
             </div>
@@ -4055,7 +4148,95 @@ export function EventsManager() {
           </form>
         </Sheet>
       )}
+      {/* ================= SHARE SMART JOIN & ATTENDANCE QR SHEET ================= */}
+      {shareQrEvent && (
+        <ShareJoinQrSheet
+          event={shareQrEvent}
+          onClose={() => setShareQrEvent(null)}
+          onNotify={notify}
+        />
+      )}
     </SupervisorShell>
+  )
+}
+
+function ShareJoinQrSheet({ event, onClose, onNotify }) {
+  const isApproved = event?.approvalStatus === 'approved'
+  const { tokenData, loading, error, secondsLeft, activeRotation, fetchToken } = useEventKioskToken(event, isApproved)
+  const [copiedCode, setCopiedCode] = useState(false)
+  const shortCode = event?.code || event?.joinCode || ''
+
+  const handleCopyShortCode = async () => {
+    if (!shortCode) return
+    try {
+      await navigator.clipboard.writeText(shortCode)
+      setCopiedCode(true)
+      setTimeout(() => setCopiedCode(false), 1800)
+      onNotify?.(`Copied join code ${shortCode}`, 'info')
+    } catch {
+      onNotify?.(`Join code: ${shortCode}`, 'info')
+    }
+  }
+
+  return (
+    <Sheet
+      title={`Share Join QR — ${event?.title || 'Event'}`}
+      onClose={onClose}
+      footer={
+        <div className="row between" style={{ width: '100%', gap: 8 }}>
+          <Button variant="secondary" onClick={fetchToken} loading={loading}>
+            <Icon name="refresh" size={15} />
+            Rotate Now
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      }
+    >
+      <div className="stack stack-16">
+        {error && (
+          <div className="inline-note inline-note--error">
+            <Icon name="alert" size={16} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <SmartJoinQrBox
+          event={event}
+          tokenData={tokenData}
+          loading={loading}
+          secondsLeft={secondsLeft}
+          activeRotation={activeRotation}
+          onNotify={onNotify}
+        />
+
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--paper)',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <div className="caption muted mb-4">Short Join Code</div>
+          <div className="row between" style={{ alignItems: 'center', gap: 10 }}>
+            <span className="mono strong ink" style={{ fontSize: 22, letterSpacing: '0.1em' }}>
+              {shortCode || '—'}
+            </span>
+            {shortCode && (
+              <Button
+                variant="secondary"
+                style={{ height: 32, fontSize: 12, padding: '0 12px' }}
+                onClick={handleCopyShortCode}
+              >
+                {copiedCode ? 'Copied' : 'Copy Code'}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </Sheet>
   )
 }
 
