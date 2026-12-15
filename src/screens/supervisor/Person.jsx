@@ -201,7 +201,7 @@ export function Person({ id }) {
         version: 'Current',
         effectiveFrom: person?.scheduleEffectiveFrom || person?.startedAt || '—',
         days,
-        actor: person?.name || 'Internee',
+        actor: person?.name || 'Member',
         reason: 'Active weekly schedule',
       },
     ]
@@ -459,7 +459,7 @@ export function Person({ id }) {
               {person.name}
             </h1>
             <div className="page-head__meta">
-              {person.programme} · {person.campus || 'Lagos Main'} · started {person.startedAt || '—'}
+              {person.programme} · {person.campus || 'Kampala Central Office'} · started {person.startedAt || '—'}
             </div>
             <div className="row row-12 mt-4" style={{ flexWrap: 'wrap' }}>
               <span className="caption muted">
@@ -596,7 +596,7 @@ export function Person({ id }) {
               <Empty
                 icon="calendar"
                 title="No attendance events yet"
-                body="Check-ins, manual entries, and supervisor decisions for this internee will appear here."
+                body="Check-ins, manual entries, and supervisor decisions for this member will appear here."
               />
             ) : (
               events.map((ev, i) => {
@@ -661,7 +661,7 @@ export function Person({ id }) {
             <div className="eyebrow mb-8">Profile &amp; Contact</div>
             <dl className="detail-list">
               <div>
-                <dt>Student ref</dt>
+                <dt>Member / Staff ID</dt>
                 <dd className="mono">{person.studentRef || '—'}</dd>
               </div>
               <div>
@@ -702,7 +702,7 @@ export function Person({ id }) {
           ) : (
             <div className="card card--flat">
               <div className="eyebrow mb-8">Today</div>
-              <p className="caption muted">Nothing needs your attention for this internee.</p>
+              <p className="caption muted">Nothing needs your attention for this member.</p>
             </div>
           )}
 

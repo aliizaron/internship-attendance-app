@@ -100,7 +100,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       )
       store?.showToast?.(
         nextEnabled
-          ? 'Self-registration enabled for Internees & Supervisors.'
+          ? 'Self-registration enabled for Members & Supervisors.'
           : 'Self-registration restricted to Admin-only account creation.',
       )
       await onReload?.()
@@ -113,7 +113,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
 
   const [userQuery, setUserQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
-  const [campusFilter, setCampusFilter] = useState(isCampusAdmin && campusScope ? campusScope : 'All campuses')
+  const [campusFilter, setCampusFilter] = useState(isCampusAdmin && campusScope ? campusScope : 'All project locations')
   const [statusFilter, setStatusFilter] = useState('all')
   const [updatingUserId, setUpdatingUserId] = useState(null)
 
@@ -124,7 +124,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
     phone: '',
     studentRef: '',
     role: 'internee',
-    campus: campusScope || campuses[0]?.name || 'Kampala Central',
+    campus: campusScope || campuses[0]?.name || 'Kampala Central Office',
     programme: PROGRAMMES[0],
     cohortId: '',
     startedAt: new Date().toISOString().slice(0, 10),
@@ -135,7 +135,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
 
   const campusNames = useMemo(() => {
     const names = campuses.map((c) => c.name).filter(Boolean)
-    return names.length ? names : ['Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
+    return names.length ? names : ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
   }, [campuses])
 
   const filteredUsers = useMemo(() => {
@@ -144,7 +144,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       const uRole = (u.role || 'internee').toLowerCase()
       const normalizedRole = uRole === 'admin' ? 'programme_admin' : uRole
       if (roleFilter !== 'all' && normalizedRole !== roleFilter && uRole !== roleFilter) return false
-      if (campusFilter !== 'All campuses' && (u.campus || '') !== campusFilter) return false
+      if (campusFilter !== 'All project locations' && (u.campus || '') !== campusFilter) return false
       const uStatus = (u.status || 'active').toLowerCase()
       if (statusFilter !== 'all' && uStatus !== statusFilter) return false
       if (!q) return true
@@ -162,7 +162,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       phone: '',
       studentRef: '',
       role: isSuperAdmin ? 'programme_admin' : 'internee',
-      campus: campusScope || campusNames[0] || 'Kampala Central',
+      campus: campusScope || campusNames[0] || 'Kampala Central Office',
       programme: PROGRAMMES[0],
       cohortId: cohorts[0]?.id || '',
       startedAt: new Date().toISOString().slice(0, 10),
@@ -180,7 +180,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       phone: u.phone || '',
       studentRef: u.studentRef || '',
       role: ALL_ROLES.includes(normalizedRole) ? normalizedRole : 'internee',
-      campus: u.campus || campusScope || campusNames[0] || 'Kampala Central',
+      campus: u.campus || campusScope || campusNames[0] || 'Kampala Central Office',
       programme: u.programme || PROGRAMMES[0],
       cohortId: u.cohortId || '',
       startedAt: u.startedAt || '',
@@ -257,7 +257,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
             </div>
             <div className="caption muted">
               {selfRegEnabled
-                ? 'Open (Self-registration enabled for Internees & Supervisors)'
+                ? 'Open (Self-registration enabled for Members & Supervisors)'
                 : 'Restricted (Super Admin / Admins create all accounts)'}
             </div>
           </div>
@@ -286,7 +286,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
             <Icon name="users" size={16} />
             <div>
               <strong>Programme Admin Authority</strong> — You create and manage{' '}
-              <strong>Supervisors</strong>, <strong>Auditors</strong>, and <strong>Attendees / Internees</strong>.
+              <strong>Supervisors</strong>, <strong>Auditors</strong>, and <strong>Attendees / Members</strong>.
               Admin roles are managed by the Super Admin.
             </div>
           </div>
@@ -324,9 +324,9 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
             disabled={isCampusAdmin}
             onChange={(e) => setCampusFilter(e.target.value)}
             style={{ width: 165, height: 40 }}
-            aria-label="Filter users by campus"
+            aria-label="Filter users by project location"
           >
-            {!isCampusAdmin && <option value="All campuses">All campuses</option>}
+            {!isCampusAdmin && <option value="All project locations">All project locations</option>}
             {campusNames.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -362,7 +362,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
               <th>User</th>
               <th>Contact / Ref</th>
               <th>Role</th>
-              <th>Campus</th>
+              <th>Project Location</th>
               <th>Status</th>
               <th>Bound Device</th>
               {!isAuditor && <th style={{ textAlign: 'right' }}>Actions</th>}
@@ -375,7 +375,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                   <Empty
                     icon="users"
                     title="No matching users"
-                    body="Adjust your search, role, campus, or status filters."
+                    body="Adjust your search, role, project location, or status filters."
                   />
                 </td>
               </tr>
@@ -453,7 +453,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                       )}
                     </td>
                     <td>
-                      <div className="body">{u.campus || 'Kampala Central'}</div>
+                      <div className="body">{u.campus || 'Kampala Central Office'}</div>
                       {(u.startedAt || u.endedAt) && (
                         <div className="caption dim mono-sm">
                           {u.startedAt || '—'} → {u.endedAt || 'open'}
@@ -593,11 +593,11 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                 </Field>
               </div>
               <div className="grow">
-                <Field label="Student / Staff Ref" id="u-ref">
+                <Field label="Member / Staff ID" id="u-ref">
                   <input
                     id="u-ref"
                     className="input mono-sm"
-                    placeholder="INT-2026-014"
+                    placeholder="MEM-2026-014"
                     value={form.studentRef}
                     onChange={(e) => setForm((f) => ({ ...f, studentRef: e.target.value }))}
                   />
@@ -637,7 +637,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                 </Field>
               </div>
               <div className="grow">
-                <Field label="Campus" id="u-campus">
+                <Field label="Project Location" id="u-campus">
                   <select
                     id="u-campus"
                     className="select"
@@ -673,14 +673,14 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                   </Field>
                 </div>
                 <div className="grow">
-                  <Field label="Cohort" id="u-cohort">
+                  <Field label="Project Team" id="u-cohort">
                     <select
                       id="u-cohort"
                       className="select"
                       value={form.cohortId}
                       onChange={(e) => setForm((f) => ({ ...f, cohortId: e.target.value }))}
                     >
-                      <option value="">No cohort assigned</option>
+                      <option value="">No project team assigned</option>
                       {cohorts.map((co) => (
                         <option key={co.id} value={co.id}>
                           {co.name}

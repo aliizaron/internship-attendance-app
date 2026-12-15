@@ -9,7 +9,7 @@ import * as apiModule from '../../lib/api.js'
 const api = apiModule.api || apiModule.default || apiModule
 
 function slugifySite(name) {
-  return (name || 'lagos-main').toLowerCase().replace(/\s+/g, '-')
+  return (name || 'kampala-central').toLowerCase().replace(/\s+/g, '-')
 }
 
 function resolveSessionMeta(rawState, nowMin) {
@@ -30,7 +30,7 @@ function resolveSessionMeta(rawState, nowMin) {
 }
 
 function normalizeDisplay(raw, nowMin) {
-  const name = raw.name || raw.campus || raw.siteName || raw.site || 'Campus'
+  const name = raw.name || raw.campus || raw.siteName || raw.site || 'Project Location'
   const site = raw.site || slugifySite(name)
   const online =
     typeof raw.online === 'boolean'
@@ -255,7 +255,7 @@ export function DisplayHealth() {
         <table className="table">
           <thead>
             <tr>
-              <th>Campus</th>
+              <th>Project Location</th>
               <th>Session</th>
               <th>Display</th>
               <th>5-min Alert</th>
@@ -330,7 +330,7 @@ export function DisplayHealth() {
       ) : (
         <div className="inline-note inline-note--info mt-16">
           <Icon name="checkCircle" size={16} />
-          <span>All campus attendance displays are online and rotating codes every 60 seconds.</span>
+          <span>All location attendance displays are online and rotating codes every 60 seconds.</span>
         </div>
       )}
     </SupervisorShell>

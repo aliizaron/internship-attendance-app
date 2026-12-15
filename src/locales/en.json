@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "IAS — Internship Attendance",
+    "name": "IAS — Universal Attendance & Project Platform",
     "shortName": "IAS"
   },
   "common": {
@@ -69,7 +69,7 @@
     "welcomeTitle": "You're set up",
     "welcomeFirstCheckIn": "Your first check-in is",
     "yourWeek": "Your week",
-    "campusWindow": "Campus window",
+    "campusWindow": "Location window",
     "campusWindowDetail": "Check-in {open}–{close} (late after {lateAfter}) · Check-out {checkoutOpen}–{sessionClose}",
     "welcomeMinNote": "At least {min} days a week. Changes take effect next Monday after supervisor approval.",
     "whatHappensNext": "What happens next",

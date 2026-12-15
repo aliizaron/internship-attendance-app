@@ -8,7 +8,7 @@ import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
 
-const CAMPUSES = ['All campuses', 'Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 
 const STATUS_TABS = [
   { key: 'submitted', label: 'Submitted' },
@@ -62,10 +62,10 @@ export function LogbookReview() {
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
   const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Lagos Main'
+  const lockedCampus = profile.campus || 'Kampala Central Office'
 
   const [statusTab, setStatusTab] = useState('submitted')
-  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
+  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
   const [query, setQuery] = useState('')
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(true)
@@ -89,7 +89,7 @@ export function LogbookReview() {
     setError('')
     try {
       const params = {}
-      if (effectiveCampus !== 'All campuses') params.campus = effectiveCampus
+      if (effectiveCampus !== 'All locations') params.campus = effectiveCampus
       let data = null
       if (typeof api?.getSupervisorLogbooks === 'function') {
         data = await api.getSupervisorLogbooks(params)
@@ -116,8 +116,8 @@ export function LogbookReview() {
   const campusFiltered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return entries.filter((entry) => {
-      const entryCampus = entry.campus || entry.siteName || 'Lagos Main'
-      if (effectiveCampus !== 'All campuses' && entryCampus !== effectiveCampus) return false
+      const entryCampus = entry.campus || entry.siteName || 'Kampala Central Office'
+      if (effectiveCampus !== 'All locations' && entryCampus !== effectiveCampus) return false
       if (!q) return true
       const skills = extractSkills(entry).join(' ')
       const hay = `${entry.internName || entry.name || ''} ${entry.title || ''} ${entry.summary || ''} ${skills} ${entryCampus}`.toLowerCase()
@@ -167,7 +167,7 @@ export function LogbookReview() {
     if (isAuditor || busyId) return
     const draft = (feedbackDrafts[entry.id] || '').trim()
     if (decision === 'needs_revision' && !draft) {
-      setFeedbackError('Enter revision feedback so the intern knows what to update.')
+      setFeedbackError('Enter revision feedback so the member knows what to update.')
       return
     }
     setBusyId(entry.id)
@@ -190,8 +190,8 @@ export function LogbookReview() {
       })
       store.showToast?.(
         decision === 'approved'
-          ? `Approved logbook for ${entry.internName || entry.name || 'intern'}`
-          : `Requested revision from ${entry.internName || entry.name || 'intern'}`,
+          ? `Approved logbook for ${entry.internName || entry.name || 'member'}`
+          : `Requested revision from ${entry.internName || entry.name || 'member'}`,
       )
       await loadLogbooks()
     } catch (err) {
@@ -206,7 +206,7 @@ export function LogbookReview() {
       <PageHead
         eyebrow="Sign-Off Queue"
         title="Logbook Review"
-        meta={`Review daily intern work logs, verified skills, and blockers${effectiveCampus !== 'All campuses' ? ` · ${effectiveCampus}` : ''}`}
+        meta={`Review daily member activity logs, verified skills, and blockers${effectiveCampus !== 'All locations' ? ` · ${effectiveCampus}` : ''}`}
         actions={
           <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             <Button variant="secondary" onClick={loadLogbooks} disabled={loading} style={{ height: 40 }}>
@@ -263,7 +263,7 @@ export function LogbookReview() {
           <label className="search" style={{ width: 220, height: 40 }}>
             <Icon name="search" size={16} />
             <input
-              placeholder="Search intern, title, skill…"
+              placeholder="Search member, title, skill…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search logbooks"
@@ -271,10 +271,10 @@ export function LogbookReview() {
           </label>
           <select
             className="select"
-            aria-label="Filter logbooks by campus"
+            aria-label="Filter logbooks by location"
             value={effectiveCampus}
             disabled={isCampusLocked}
-            title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by campus'}
+            title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by location'}
             onChange={(e) => setCampus(e.target.value)}
             style={{ width: 170, height: 40 }}
           >
@@ -303,7 +303,7 @@ export function LogbookReview() {
             title={statusTab === 'submitted' ? 'All pending logbooks signed off' : 'No logbooks match'}
             body={
               statusTab === 'submitted'
-                ? 'New intern daily logbook submissions will appear here for review.'
+                ? 'New member daily activity logbook submissions will appear here for review.'
                 : 'Try switching status tabs or clearing your search filter.'
             }
           />
@@ -311,9 +311,9 @@ export function LogbookReview() {
       ) : (
         <div className="stack stack-12">
           {visibleEntries.map((entry) => {
-            const internName = entry.internName || entry.name || 'Intern'
+            const internName = entry.internName || entry.name || 'Member'
             const internId = entry.userId || entry.internId
-            const entryCampus = entry.campus || entry.siteName || 'Lagos Main'
+            const entryCampus = entry.campus || entry.siteName || 'Kampala Central Office'
             const hours = entry.hours ?? entry.hoursWorked ?? entry.durationHours
             const skills = extractSkills(entry)
             const meta = statusMeta(entry.status)
@@ -464,7 +464,7 @@ export function LogbookReview() {
                     style={{ padding: 14, border: '1px solid var(--line-strong)' }}
                   >
                     <Field
-                      label="Revision feedback (sent to intern)"
+                      label="Revision feedback (sent to member)"
                       id={`rev-feedback-${entry.id}`}
                       error={feedbackError}
                     >

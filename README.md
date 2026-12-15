@@ -1,4 +1,4 @@
-# IAS — Universal Attendance & Events Management System
+# IAS — Universal Attendance & Project Platform
 
 A full-stack React + Express attendance, event operations, and compliance platform with cryptographic QR rotation, offline-first scanning, supervisor workflows, verifiable PDF certificates, and a D1–D7 admin and auditor console.
 
@@ -9,20 +9,20 @@ IAS supports multi-mode attendance and participation workflows across organizati
 - **Internships** — scheduled attendance windows, weekday commitments, daily logbooks, supervisor exception review, and completion certificates.
 - **Hackathons** — multi-day check-in/check-out, team/track custom fields, live roster telemetry, and participant verification.
 - **Conferences & Events** — isolated multi-tenant events, session QR codes, registration/custom tracking fields, and badge/certificate issuance.
-- **Workplace & Corporate** — campus/site attendance windows, late thresholds, device binding, and audit-ready CSV/PDF reporting.
+- **Workplace & Corporate** — project location/site attendance windows, late thresholds, device binding, and audit-ready CSV/PDF reporting.
 - **Occasions** — single or recurring gatherings with rotating entrance codes, live headcounts, and verified attendance logs.
 
 ## Core Features
 
 - **Camera QR Scanner**: Real-time camera scanning (`getUserMedia` + `jsQR`), front/rear camera toggle, torch control, QR image upload, 6-character kiosk backup code entry, `?t=` deep-link auto-scan, `Idempotency-Key` deduplication, `clientTime` stamping, and automatic offline queueing.
-- **Live Kiosk Display**: Server-driven session lifecycle (`before`, `open`, `late`, `checkout`, `closed`, `cancelled`), rotating HMAC-signed QR payloads with 6-character backup codes, campus switcher, optional `X-Kiosk-Key` terminal lock, Fullscreen mode, Screen Wake Lock, and 30-second heartbeat reporting.
+- **Live Kiosk Display**: Server-driven session lifecycle (`before`, `open`, `late`, `checkout`, `closed`, `cancelled`), rotating HMAC-signed QR payloads with 6-character backup codes, project location switcher, optional `X-Kiosk-Key` terminal lock, Fullscreen mode, Screen Wake Lock, and 30-second heartbeat reporting.
 - **Isolated Multi-Tenant Events**: Dedicated event spaces with isolated rosters, schedules, check-in rules, and management tools (`src/screens/Events.jsx`, `src/screens/supervisor/EventsManager.jsx`, `server/events.js`).
 - **Custom Tracking Fields**: Configurable per-event and per-program metadata fields captured during check-in, registration, and reporting.
 - **Daily Logbooks**: Participant daily work/activity submissions (`src/screens/Logbook.jsx`) with supervisor review and approval workflows (`src/screens/supervisor/LogbookReview.jsx`).
-- **Predictive Analytics**: Attendance trends, lateness risk indicators, and cohort analytics (`src/screens/supervisor/Analytics.jsx`).
+- **Predictive Analytics**: Attendance trends, lateness risk indicators, and project team analytics (`src/screens/supervisor/Analytics.jsx`).
 - **Verified PDF Certificates**: Server-generated PDF certificates (`pdfkit` in `server/certificate.js`) with public verification (`src/screens/VerifyCert.jsx`).
 - **6-Role RBAC**: Role-based access control across `internee`, `supervisor`, `campus_admin`, `programme_admin`, `auditor`, and `kiosk`.
-- **D1–D7 Admin & Auditor Console**: Multi-tab governance suite (`src/screens/admin/`) covering Overview, Users & Roles, Campuses, Rules, Compliance, Retention, and Audit Logs.
+- **D1–D7 Admin & Auditor Console**: Multi-tab governance suite (`src/screens/admin/`) covering Overview, Users & Roles, Project Locations, Rules, Compliance, Retention, and Audit Logs.
 - **PWA Offline Sync**: Local scan queueing when offline with automatic replay and reconciliation upon reconnection.
 - **SSE Live Updates**: Server-Sent Events (`server/nextgen.js`) pushing real-time roster, kiosk, and queue updates to active clients.
 - **Webhooks**: Outbound webhook delivery for attendance and event lifecycle integrations.

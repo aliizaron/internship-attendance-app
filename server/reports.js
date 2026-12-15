@@ -16,10 +16,10 @@ import {
 export const REPORT_CSV_COLUMNS = [
   'Report Type',
   'Date / Period',
-  'Campus',
+  'Project Location',
   'Programme',
   'Reference ID',
-  'Name / Actor',
+  'Member / Attendee',
   'Email',
   'Status / Outcome',
   'Check-In / Metric A',
@@ -82,7 +82,7 @@ export function resolveReportDateRange(query = {}, now = new Date()) {
 
 function filterRosterRows(db, { campus = '', programme = '', personId = '' } = {}) {
   let list = [...(db.roster || [])]
-  if (campus && !['all', 'all campuses'].includes(campus.toLowerCase())) {
+  if (campus && !['all', 'all campuses', 'all project locations', 'all locations', 'all sites'].includes(campus.toLowerCase())) {
     const resolved = resolveCampus(db, campus)
     list = list.filter(
       (p) =>
@@ -91,7 +91,7 @@ function filterRosterRows(db, { campus = '', programme = '', personId = '' } = {
         (resolved && (p.campusId === resolved.slug || p.campus === resolved.name)),
     )
   }
-  if (programme && !['all', 'all programmes'].includes(programme.toLowerCase())) {
+  if (programme && !['all', 'all programmes', 'all tracks'].includes(programme.toLowerCase())) {
     list = list.filter((p) => p.programme?.toLowerCase() === programme.toLowerCase())
   }
   if (personId) {
@@ -125,7 +125,7 @@ function formatHoursLabel(mins) {
 
 export function buildSupervisorSummaryReport(db, filters = {}, now = new Date()) {
   const { startISO, endISO } = resolveReportDateRange(filters, now)
-  const campus = filters.campus || 'All campuses'
+  const campus = filters.campus || 'All project locations'
   const programme = filters.programme || 'All programmes'
   const filteredRoster = filterRosterRows(db, { campus, programme })
 
@@ -222,7 +222,7 @@ export function buildDailyRosterReport(db, filters = {}, now = new Date()) {
     filters.date && /^\d{4}-\d{2}-\d{2}$/.test(String(filters.date))
       ? String(filters.date)
       : isoDate(now)
-  const campus = filters.campus || 'All campuses'
+  const campus = filters.campus || 'All project locations'
   const programme = filters.programme || 'All programmes'
   const filteredRoster = filterRosterRows(db, { campus, programme })
   const dayName = DAY_NAMES[dayIndex(new Date(`${dateISO}T12:00:00Z`))]
@@ -341,7 +341,7 @@ export function buildWeeklyComplianceReport(db, filters = {}, now = new Date()) 
   const weekEnd = filters.to || endDt.toISOString().slice(0, 10)
 
   const dates = enumerateDatesISO(weekStart, weekEnd)
-  const campus = filters.campus || 'All campuses'
+  const campus = filters.campus || 'All project locations'
   const programme = filters.programme || 'All programmes'
   const filteredRoster = filterRosterRows(db, { campus, programme })
 
@@ -474,7 +474,7 @@ export function buildMonthlySummaryReport(db, filters = {}, now = new Date()) {
       : todayISO.slice(0, 7)
   const { startISO, endISO } = resolveReportDateRange({ month }, now)
   const dates = enumerateDatesISO(startISO, endISO)
-  const campus = filters.campus || 'All campuses'
+  const campus = filters.campus || 'All project locations'
   const programme = filters.programme || 'All programmes'
   const filteredRoster = filterRosterRows(db, { campus, programme })
 
@@ -603,7 +603,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
   if (normType === 'weekly') {
     const rep = buildWeeklyComplianceReport(db, filters, now)
     title = 'Weekly Compliance Report'
-    subtitle = `Week: ${rep.weekStart} to ${rep.weekEnd} · Campus: ${rep.campus}`
+    subtitle = `Week: ${rep.weekStart} to ${rep.weekEnd} · Project Location: ${rep.campus}`
     matrixRows = rep.rows.map((r) => [
       'weekly',
       `${rep.weekStart}..${rep.weekEnd}`,
@@ -623,7 +623,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
   } else if (normType === 'monthly') {
     const rep = buildMonthlySummaryReport(db, filters, now)
     title = 'Monthly Attendance Summary'
-    subtitle = `Month: ${rep.month} · Campus: ${rep.campus}`
+    subtitle = `Month: ${rep.month} · Project Location: ${rep.campus}`
     matrixRows = rep.rows.map((r) => [
       'monthly',
       rep.month,
@@ -643,12 +643,12 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
   } else if (normType === 'detail') {
     const { startISO, endISO } = resolveReportDateRange(filters, now)
     const targetList = filterRosterRows(db, {
-      campus: filters.campus || 'All campuses',
+      campus: filters.campus || 'All project locations',
       programme: filters.programme || 'All programmes',
       personId: filters.personId || filters.internId || '',
     })
     title = 'Attendance Detail Export'
-    subtitle = `Range: ${startISO} to ${endISO} · Campus: ${filters.campus || 'All campuses'}`
+    subtitle = `Range: ${startISO} to ${endISO} · Project Location: ${filters.campus || 'All project locations'}`
     for (const p of targetList) {
       const user = findUserForRow(db, p)
       const recs = (user ? db.recordsByUser?.[user.id] || [] : []).filter(
@@ -675,8 +675,8 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
     }
   } else if (normType === 'exceptions') {
     title = 'Exceptions & Decisions Export'
-    subtitle = `Campus: ${filters.campus || 'All campuses'}`
-    const campusFilter = filters.campus && !['all', 'all campuses'].includes(filters.campus.toLowerCase())
+    subtitle = `Project Location: ${filters.campus || 'All project locations'}`
+    const campusFilter = filters.campus && !['all', 'all campuses', 'all project locations', 'all locations', 'all sites'].includes(filters.campus.toLowerCase())
       ? resolveCampus(db, filters.campus)
       : null
     const pending = (db.queue || []).filter(
@@ -692,7 +692,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
       matrixRows.push([
         'exceptions',
         q.targetDate || isoDate(now),
-        q.campus || 'Lagos Main',
+        q.campus || 'Kampala Central Office',
         user?.programme || '—',
         q.id,
         q.name,
@@ -711,7 +711,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
       matrixRows.push([
         'exceptions',
         (d.createdAt || '').slice(0, 10) || isoDate(now),
-        user?.campus || 'Lagos Main',
+        user?.campus || 'Kampala Central Office',
         user?.programme || '—',
         d.id,
         user?.name || d.personId || '—',
@@ -727,7 +727,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
     }
   } else if (normType === 'audit') {
     title = 'Audit Trail Export'
-    subtitle = `Campus: ${filters.campus || 'All campuses'}`
+    subtitle = `Project Location: ${filters.campus || 'All project locations'}`
     const { startISO, endISO } = resolveReportDateRange(filters, now)
     const logs = [...(db.auditLogs || [])]
       .reverse()
@@ -735,7 +735,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
         const d = (l.at || '').slice(0, 10)
         if (filters.from && d < startISO) return false
         if (filters.to && d > endISO) return false
-        if (filters.campus && !['all', 'all campuses'].includes(filters.campus.toLowerCase())) {
+        if (filters.campus && !['all', 'all campuses', 'all project locations', 'all locations', 'all sites'].includes(filters.campus.toLowerCase())) {
           const c = resolveCampus(db, filters.campus)
           if (c && l.campusId && l.campusId !== c.slug) return false
         }
@@ -762,7 +762,7 @@ function buildExportMatrix(db, { type = 'daily', filters = {}, requester, now = 
   } else {
     const rep = buildDailyRosterReport(db, filters, now)
     title = 'Daily Roster Report'
-    subtitle = `Date: ${rep.date} · Campus: ${rep.campus}`
+    subtitle = `Date: ${rep.date} · Project Location: ${rep.campus}`
     matrixRows = rep.rows.map((r) => [
       'daily',
       r.date,
@@ -852,14 +852,14 @@ function renderWatermarkedPdf({ title, subtitle, requester, exportedAt, watermar
     // Table headers (compact readable subset of 9 core columns + full metadata line)
     const displayCols = [
       { idx: 1, label: columns[1], w: 72 },
-      { idx: 2, label: columns[2], w: 72 },
+      { idx: 2, label: columns[2], w: 84 },
       { idx: 4, label: columns[4], w: 76 },
       { idx: 5, label: columns[5], w: 105 },
       { idx: 7, label: columns[7], w: 72 },
       { idx: 8, label: columns[8], w: 72 },
       { idx: 9, label: columns[9], w: 72 },
       { idx: 10, label: columns[10], w: 72 },
-      { idx: 12, label: columns[12], w: 150 },
+      { idx: 12, label: columns[12], w: 138 },
     ]
 
     const drawHeaderRow = (yPos) => {

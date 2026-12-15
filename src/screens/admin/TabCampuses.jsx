@@ -21,7 +21,7 @@ function parseImportInput(rawText) {
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     const parsed = JSON.parse(trimmed)
     const arr = Array.isArray(parsed) ? parsed : parsed.interns || parsed.users || []
-    if (!Array.isArray(arr)) throw new Error('JSON must be an array of internee objects.')
+    if (!Array.isArray(arr)) throw new Error('JSON must be an array of member objects.')
     return arr.map((r) => ({
       name: String(r.name || r.fullName || '').trim(),
       email: String(r.email || '').trim().toLowerCase(),
@@ -48,7 +48,7 @@ function parseImportInput(rawText) {
       name: row.name || row.fullname || '',
       email: (row.email || '').toLowerCase(),
       phone: row.phone || '',
-      studentRef: row.studentref || row.student_ref || row.ref || '',
+      studentRef: row.studentref || row.student_ref || row.memberid || row.member_id || row.ref || '',
       programme: row.programme || 'Data & Analytics',
     }
   })
@@ -141,7 +141,7 @@ export function TabCampuses({
   const submitCampus = async (e) => {
     e?.preventDefault()
     if (!campusForm.name.trim() || !campusForm.code.trim()) {
-      setCampusErr('Campus name and code are required.')
+      setCampusErr('Project location name and code are required.')
       return
     }
     setCampusSaving(true)
@@ -155,16 +155,16 @@ export function TabCampuses({
       }
       if (campusModal.mode === 'create') {
         await createCampusRecord(payload, store)
-        store.showToast(`Created campus ${payload.name}`)
+        store.showToast(`Created project location ${payload.name}`)
       } else {
         const id = campusModal.item.id || campusModal.item.slug
         await updateCampusRecord(id, payload, store)
-        store.showToast(`Updated campus ${payload.name}`)
+        store.showToast(`Updated project location ${payload.name}`)
       }
       setCampusModal(null)
       await onReload()
     } catch (err) {
-      setCampusErr(err?.message || 'Could not save campus.')
+      setCampusErr(err?.message || 'Could not save project location.')
     } finally {
       setCampusSaving(false)
     }
@@ -206,7 +206,7 @@ export function TabCampuses({
   const submitCohort = async (e) => {
     e?.preventDefault()
     if (!cohortForm.name.trim() || !cohortForm.campusId) {
-      setCohortErr('Cohort name and campus are required.')
+      setCohortErr('Project team name and project location are required.')
       return
     }
     setCohortSaving(true)
@@ -220,10 +220,10 @@ export function TabCampuses({
         store,
       )
       setCohortModalOpen(false)
-      store.showToast(`Created cohort ${cohortForm.name.trim()}`)
+      store.showToast(`Created project team ${cohortForm.name.trim()}`)
       await onReload()
     } catch (err) {
-      setCohortErr(err?.message || 'Could not create cohort.')
+      setCohortErr(err?.message || 'Could not create project team.')
     } finally {
       setCohortSaving(false)
     }
@@ -271,7 +271,7 @@ export function TabCampuses({
       const count = res?.importedCount ?? res?.created ?? validRows.length
       setImportModalCohort(null)
       setImportText('')
-      store.showToast(`Imported ${count} internee(s) into ${importModalCohort.name}`)
+      store.showToast(`Imported ${count} member(s) into ${importModalCohort.name}`)
       await onReload()
     } catch (err) {
       setImportErr(err?.message || 'Bulk import failed.')
@@ -331,7 +331,7 @@ export function TabCampuses({
   }
 
   const campusNameFor = (cid) => {
-    if (!cid || cid === 'all') return 'All Campuses'
+    if (!cid || cid === 'all') return 'All Project Locations'
     const found = campuses.find((c) => c.id === cid || c.slug === cid || c.name === cid)
     return found ? found.name : cid
   }
@@ -343,7 +343,7 @@ export function TabCampuses({
           <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div className="eyebrow" style={{ color: 'var(--teal-600)' }}>
-                New Campus-Scoped Kiosk Credential Issued
+                New Location-Scoped Kiosk Credential Issued
               </div>
               <div className="body strong mt-4">
                 {issuedKeyBanner.campusName} ({issuedKeyBanner.kioskId})
@@ -352,7 +352,7 @@ export function TabCampuses({
                 {issuedKeyBanner.kioskKey}
               </div>
               <div className="caption muted mt-4">
-                Copy and store this key on the campus display device now. Rotating invalidates the previous key.
+                Copy and store this key on the project location display device now. Rotating invalidates the previous key.
               </div>
             </div>
             <div className="row row-8">
@@ -377,15 +377,15 @@ export function TabCampuses({
       <section className="stack stack-12">
         <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <h2 className="subheading">Campuses &amp; Kiosk Credentials</h2>
+            <h2 className="subheading">Project Locations &amp; Kiosk Credentials</h2>
             <p className="caption muted mt-4">
-              Manage physical campuses, attendance policies, cross-midnight shifts, and scoped kiosk keys.
+              Manage physical project locations, attendance policies, cross-midnight shifts, and scoped kiosk keys.
             </p>
           </div>
           {canManageGlobal && !isAuditor && (
             <Button onClick={openCreateCampus} style={{ height: 40 }}>
               <Icon name="plus" size={16} />
-              Add campus
+              Add project location
             </Button>
           )}
         </div>
@@ -394,7 +394,7 @@ export function TabCampuses({
           <table className="table">
             <thead>
               <tr>
-                <th>Campus</th>
+                <th>Project Location</th>
                 <th>Code</th>
                 <th>Timezone</th>
                 <th className="num">Min Days/Wk</th>
@@ -407,7 +407,7 @@ export function TabCampuses({
               {campuses.length === 0 ? (
                 <tr>
                   <td colSpan={isAuditor ? 6 : 7}>
-                    <Empty icon="monitor" title="No campuses configured" body="Add a campus to begin." />
+                    <Empty icon="monitor" title="No project locations configured" body="Add a project location to begin." />
                   </td>
                 </tr>
               ) : (
@@ -468,15 +468,15 @@ export function TabCampuses({
       <section className="stack stack-12">
         <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <h2 className="subheading">Cohorts &amp; Bulk Internee Import</h2>
+            <h2 className="subheading">Project Teams &amp; Bulk Member Import</h2>
             <p className="caption muted mt-4">
-              Organize internship intakes by campus and programme, or bulk-import internees via CSV/JSON.
+              Organize project intakes by project location and programme, or bulk-import members via CSV/JSON.
             </p>
           </div>
           {canWrite && !isAuditor && (
             <Button onClick={openCreateCohort} style={{ height: 40 }}>
               <Icon name="plus" size={16} />
-              Create cohort
+              Create project team
             </Button>
           )}
         </div>
@@ -485,12 +485,12 @@ export function TabCampuses({
           <table className="table">
             <thead>
               <tr>
-                <th>Cohort Name</th>
-                <th>Campus</th>
+                <th>Project Team Name</th>
+                <th>Project Location</th>
                 <th>Programme</th>
                 <th>Start Date</th>
                 <th>End Date</th>
-                <th className="num">Internees</th>
+                <th className="num">Members</th>
                 {!isAuditor && <th style={{ textAlign: 'right' }}>Actions</th>}
               </tr>
             </thead>
@@ -498,7 +498,7 @@ export function TabCampuses({
               {cohorts.length === 0 ? (
                 <tr>
                   <td colSpan={isAuditor ? 6 : 7}>
-                    <Empty icon="users" title="No cohorts yet" body="Create a cohort to group and import internees." />
+                    <Empty icon="users" title="No project teams yet" body="Create a project team to group and import members." />
                   </td>
                 </tr>
               ) : (
@@ -540,7 +540,7 @@ export function TabCampuses({
           <div>
             <h2 className="subheading">Holidays &amp; Closed Days</h2>
             <p className="caption muted mt-4">
-              Expected attendance is automatically waived on campus-specific or all-campus closed days.
+              Expected attendance is automatically waived on location-specific or all-location closed days.
             </p>
           </div>
           {canWrite && !isAuditor && (
@@ -566,7 +566,7 @@ export function TabCampuses({
               {holidays.length === 0 ? (
                 <tr>
                   <td colSpan={isAuditor ? 4 : 5}>
-                    <Empty icon="calendar" title="No holidays or closures" body="Add public holidays or campus maintenance closures." />
+                    <Empty icon="calendar" title="No holidays or closures" body="Add public holidays or project location maintenance closures." />
                   </td>
                 </tr>
               ) : (
@@ -603,7 +603,7 @@ export function TabCampuses({
       {/* ---------------- Campus Create/Edit Sheet ---------------- */}
       {campusModal && (
         <Sheet
-          title={campusModal.mode === 'create' ? 'Add Campus' : `Edit ${campusModal.item.name}`}
+          title={campusModal.mode === 'create' ? 'Add Project Location' : `Edit ${campusModal.item.name}`}
           onClose={() => setCampusModal(null)}
           footer={
             <>
@@ -611,7 +611,7 @@ export function TabCampuses({
                 Cancel
               </Button>
               <Button onClick={submitCampus} loading={campusSaving}>
-                {campusModal.mode === 'create' ? 'Create campus' : 'Save changes'}
+                {campusModal.mode === 'create' ? 'Create project location' : 'Save changes'}
               </Button>
             </>
           }
@@ -619,11 +619,11 @@ export function TabCampuses({
           <form className="stack stack-16" onSubmit={submitCampus}>
             <div className="row row-12">
               <div className="grow">
-                <Field label="Campus name" id="camp-name" error={campusErr}>
+                <Field label="Project location name" id="camp-name" error={campusErr}>
                   <input
                     id="camp-name"
                     className="input"
-                    placeholder="e.g. Kampala Central"
+                    placeholder="e.g. Kampala Central Office"
                     value={campusForm.name}
                     onChange={(e) => setCampusForm((f) => ({ ...f, name: e.target.value }))}
                   />
@@ -646,7 +646,7 @@ export function TabCampuses({
               <input
                 id="camp-addr"
                 className="input"
-                placeholder="Main entrance, Kampala Central"
+                placeholder="Main entrance, Kampala Central Office"
                 value={campusForm.address}
                 onChange={(e) => setCampusForm((f) => ({ ...f, address: e.target.value }))}
               />
@@ -715,7 +715,7 @@ export function TabCampuses({
       {/* ---------------- Create Cohort Sheet ---------------- */}
       {cohortModalOpen && (
         <Sheet
-          title="Create Cohort"
+          title="Create Project Team"
           onClose={() => setCohortModalOpen(false)}
           footer={
             <>
@@ -723,13 +723,13 @@ export function TabCampuses({
                 Cancel
               </Button>
               <Button onClick={submitCohort} loading={cohortSaving}>
-                Create cohort
+                Create project team
               </Button>
             </>
           }
         >
           <form className="stack stack-16" onSubmit={submitCohort}>
-            <Field label="Cohort name" id="coh-name" error={cohortErr}>
+            <Field label="Project team name" id="coh-name" error={cohortErr}>
               <input
                 id="coh-name"
                 className="input"
@@ -740,7 +740,7 @@ export function TabCampuses({
             </Field>
             <div className="row row-12">
               <div className="grow">
-                <Field label="Campus" id="coh-campus">
+                <Field label="Project Location" id="coh-campus">
                   <select
                     id="coh-campus"
                     className="select"
@@ -804,7 +804,7 @@ export function TabCampuses({
       {/* ---------------- Bulk CSV/JSON Import Sheet ---------------- */}
       {importModalCohort && (
         <Sheet
-          title={`Bulk Import Internees · ${importModalCohort.name}`}
+          title={`Bulk Import Members · ${importModalCohort.name}`}
           onClose={() => setImportModalCohort(null)}
           footer={
             <>
@@ -812,7 +812,7 @@ export function TabCampuses({
                 Cancel
               </Button>
               <Button onClick={submitImport} loading={importing}>
-                Import {parsedImportPreview.rows.length || 0} internee(s)
+                Import {parsedImportPreview.rows.length || 0} member(s)
               </Button>
             </>
           }
@@ -821,7 +821,7 @@ export function TabCampuses({
             <Field
               label="Upload CSV or JSON file"
               id="imp-file"
-              hint="CSV columns: name,email,phone,studentRef,programme — or JSON array of objects."
+              hint="CSV columns: name,email,phone,memberId,programme — or JSON array of objects."
             >
               <input id="imp-file" type="file" accept=".csv,.json,.txt" onChange={handleFileUpload} />
             </Field>
@@ -834,7 +834,7 @@ export function TabCampuses({
                 id="imp-text"
                 className="textarea mono-sm"
                 rows={7}
-                placeholder={'name,email,phone,studentRef,programme\nKemi Ade,kemi@example.com,+2348000000001,INT-204,Engineering'}
+                placeholder={'name,email,phone,memberId,programme\nKemi Ade,kemi@example.com,+2348000000001,MEM-204,Engineering'}
                 value={importText}
                 onChange={(e) => {
                   setImportText(e.target.value)
@@ -845,7 +845,7 @@ export function TabCampuses({
             {parsedImportPreview.rows.length > 0 && !parsedImportPreview.error && (
               <div className="inline-note inline-note--info">
                 <Icon name="check" size={16} />
-                Ready to import {parsedImportPreview.rows.length} internee record(s) into {importModalCohort.name}.
+                Ready to import {parsedImportPreview.rows.length} member record(s) into {importModalCohort.name}.
               </div>
             )}
           </form>
@@ -869,7 +869,7 @@ export function TabCampuses({
           }
         >
           <form className="stack stack-16" onSubmit={submitHoliday}>
-            <Field label="Scope (Campus)" id="hol-campus">
+            <Field label="Scope (Project Location)" id="hol-campus">
               <select
                 id="hol-campus"
                 className="select"
@@ -877,7 +877,7 @@ export function TabCampuses({
                 value={holidayForm.campusId}
                 onChange={(e) => setHolidayForm((f) => ({ ...f, campusId: e.target.value }))}
               >
-                {!isCampusAdmin && <option value="all">All Campuses</option>}
+                {!isCampusAdmin && <option value="all">All Project Locations</option>}
                 {campuses.map((c) => (
                   <option key={c.id || c.slug} value={c.id || c.slug}>
                     {c.name}

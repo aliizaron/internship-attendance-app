@@ -561,7 +561,7 @@ export function History() {
               <div className="inline-note inline-note--info">
                 <Icon name="calendar" size={16} />
                 {selectedMeta.holiday?.reason ||
-                  'No attendance was required on this date due to a scheduled holiday or campus closure.'}
+                  'No attendance was required on this date due to a scheduled holiday or location closure.'}
               </div>
             </div>
           ) : (

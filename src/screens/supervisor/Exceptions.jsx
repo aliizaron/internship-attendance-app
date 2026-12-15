@@ -50,7 +50,7 @@ function quickApproveReason(item) {
   if (hay.includes('device')) return 'Device confirmed'
   if (hay.includes('schedule') || hay.includes('proposal')) return 'Schedule meets minimum days'
   if (hay.includes('leave')) return 'Approved medical or personal leave'
-  return 'Verified with the internee'
+  return 'Verified with the member'
 }
 
 function quickRejectReason(item) {
@@ -251,7 +251,7 @@ export function Exceptions() {
                 <thead>
                   <tr>
                     <th>Timestamp</th>
-                    <th>Internee / Item</th>
+                    <th>Member / Item</th>
                     <th>Decision</th>
                     <th>Actor</th>
                     <th>Reason &amp; Note</th>

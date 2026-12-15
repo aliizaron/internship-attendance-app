@@ -105,7 +105,7 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p0',
       internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d10,
@@ -137,17 +137,17 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p0',
       internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d7,
-      title: 'Rolling 14-day punctuality cohort analysis',
+      title: 'Rolling 14-day punctuality site analysis',
       summary:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central, Entebbe Innovation Hub, and Jinja Field Campus cohorts.',
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central Office, Entebbe Project Site, and Jinja Regional Site teams.',
       tasks:
-        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central, Entebbe Innovation Hub, and Jinja Field Campus cohorts.',
-      skills: ['Python', 'Pandas', 'Cohort Analysis'],
-      skillTags: ['Python', 'Pandas', 'Cohort Analysis'],
+        'Built Python/Pandas aggregation scripts comparing morning window arrival times across Kampala Central Office, Entebbe Project Site, and Jinja Regional Site teams.',
+      skills: ['Python', 'Pandas', 'Trend Analysis'],
+      skillTags: ['Python', 'Pandas', 'Trend Analysis'],
       hours: 8,
       blockers: '',
       learnings:
@@ -169,11 +169,11 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p0',
       internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d4,
-      title: 'Kampala Central weekly attendance KPI scorecard draft',
+      title: 'Kampala Central Office weekly attendance KPI scorecard draft',
       summary:
         'Designed interactive KPI summary tiles and late-window breakdown visuals for the supervisor weekly review pack.',
       tasks:
@@ -201,7 +201,7 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p0',
       internName: 'Daniel Ssemakula',
       studentRef: 'IAS-2026-0001',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d1,
@@ -232,9 +232,9 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p1',
       internName: 'Brenda Namazzi',
       studentRef: 'IAS-2026-0002',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
-      programme: 'Product Design',
+      programme: 'Product & Design',
       date: d1,
       title: 'Kiosk QR display contrast & accessibility audit',
       summary:
@@ -263,7 +263,7 @@ export function buildSeedLogbooks(now = new Date()) {
       personId: 'p2',
       internName: 'Ivan Kato',
       studentRef: 'IAS-2026-0003',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       campusId: 'kampala-central',
       programme: 'Data & Analytics',
       date: d2,
@@ -275,7 +275,7 @@ export function buildSeedLogbooks(now = new Date()) {
       skills: ['SQL', 'KPI Modeling', 'Reporting'],
       skillTags: ['SQL', 'KPI Modeling', 'Reporting'],
       hours: 7.5,
-      blockers: 'Confirming holiday exclusion rules for regional campuses.',
+      blockers: 'Confirming holiday exclusion rules for regional project locations.',
       learnings:
         'Separating device approvals from attendance corrections gives clearer SLA visibility.',
       status: 'submitted',
@@ -447,7 +447,7 @@ export function resolveScheduleForDate(db, user, dateISO) {
   return oldest?.days || fallback
 }
 
-function makeSeededDay(date, campus = 'Kampala Central', salt = '') {
+function makeSeededDay(date, campus = 'Kampala Central Office', salt = '') {
   const base = hashStr(isoDate(date) + salt)
   if (base % 17 === 0) return null
   const late = base % 5 === 0
@@ -463,7 +463,7 @@ function makeSeededDay(date, campus = 'Kampala Central', salt = '') {
   }
 }
 
-export function seedRecords(days, now = new Date(), campus = 'Kampala Central', salt = '') {
+export function seedRecords(days, now = new Date(), campus = 'Kampala Central Office', salt = '') {
   const out = []
   for (let offset = -1; offset <= 0; offset++) {
     const anchor = new Date(now.getFullYear(), now.getMonth() + offset, 1)
@@ -507,16 +507,16 @@ export function seedRecords(days, now = new Date(), campus = 'Kampala Central', 
 }
 
 const ROSTER_PEOPLE = [
-  ['Daniel Ssemakula', 'Data & Analytics', 0, 'Kampala Central', 'kampala-central', ['Mon', 'Thu'], 'attendee@ias.org'],
-  ['Brenda Namazzi', 'Product Design', 0, 'Kampala Central', 'kampala-central', ['Mon', 'Wed', 'Fri'], 'brenda.namazzi@ias.org'],
-  ['Ivan Kato', 'Data & Analytics', 3, 'Kampala Central', 'kampala-central', ['Mon', 'Thu'], 'ivan.kato@ias.org'],
-  ['Prossy Nalule', 'Engineering', 2, 'Kampala Central', 'kampala-central', ['Tue', 'Thu'], 'prossy.nalule@ias.org'],
-  ['Moses Opio', 'Finance', 3, 'Kampala Central', 'kampala-central', ['Mon', 'Wed'], 'moses.opio@ias.org'],
-  ['Ritah Apili', 'Engineering', 1, 'Kampala Central', 'kampala-central', ['Mon', 'Tue', 'Thu'], 'ritah.apili@ias.org'],
-  ['Samuel Tumwine', 'Product Design', 0, 'Entebbe Innovation Hub', 'entebbe-hub', ['Tue', 'Fri'], 'samuel.tumwine@ias.org'],
-  ['Faith Birungi', 'Marketing', 2, 'Entebbe Innovation Hub', 'entebbe-hub', ['Mon', 'Thu'], 'faith.birungi@ias.org'],
-  ['Joel Wamala', 'Operations', 0, 'Jinja Field Campus', 'jinja-campus', ['Wed', 'Fri'], 'joel.wamala@ias.org'],
-  ['Rebecca Akello', 'Engineering', 1, 'Jinja Field Campus', 'jinja-campus', ['Mon', 'Wed', 'Thu'], 'rebecca.akello@ias.org'],
+  ['Daniel Ssemakula', 'Data & Analytics', 0, 'Kampala Central Office', 'kampala-central', ['Mon', 'Thu'], 'attendee@ias.org'],
+  ['Brenda Namazzi', 'Product & Design', 0, 'Kampala Central Office', 'kampala-central', ['Mon', 'Wed', 'Fri'], 'brenda.namazzi@ias.org'],
+  ['Ivan Kato', 'Data & Analytics', 3, 'Kampala Central Office', 'kampala-central', ['Mon', 'Thu'], 'ivan.kato@ias.org'],
+  ['Prossy Nalule', 'Engineering', 2, 'Kampala Central Office', 'kampala-central', ['Tue', 'Thu'], 'prossy.nalule@ias.org'],
+  ['Moses Opio', 'Finance & Admin', 3, 'Kampala Central Office', 'kampala-central', ['Mon', 'Wed'], 'moses.opio@ias.org'],
+  ['Ritah Apili', 'Engineering', 1, 'Kampala Central Office', 'kampala-central', ['Mon', 'Tue', 'Thu'], 'ritah.apili@ias.org'],
+  ['Samuel Tumwine', 'Product & Design', 0, 'Entebbe Project Site', 'entebbe-hub', ['Tue', 'Fri'], 'samuel.tumwine@ias.org'],
+  ['Faith Birungi', 'Field Research', 2, 'Entebbe Project Site', 'entebbe-hub', ['Mon', 'Thu'], 'faith.birungi@ias.org'],
+  ['Joel Wamala', 'Operations', 0, 'Jinja Regional Site', 'jinja-campus', ['Wed', 'Fri'], 'joel.wamala@ias.org'],
+  ['Rebecca Akello', 'Engineering', 1, 'Jinja Regional Site', 'jinja-campus', ['Mon', 'Wed', 'Thu'], 'rebecca.akello@ias.org'],
 ]
 
 const FLAGS = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device']
@@ -709,7 +709,7 @@ function buildSuperAdminUser(nowISO) {
     firstName: 'Amara',
     initials: 'AK',
     role: 'super_admin',
-    campus: 'Kampala Central',
+    campus: 'Kampala Central Office',
     campusId: 'kampala-central',
     programme: 'Executive Governance',
     phone: '+256 772 100 0100',
@@ -741,9 +741,9 @@ export function createSeedDatabase(now = new Date()) {
     {
       id: 'kampala-central',
       slug: 'kampala-central',
-      code: 'KLA',
-      name: 'Kampala Central',
-      entrance: 'Main entrance',
+      code: 'KLA-HQ',
+      name: 'Kampala Central Office',
+      entrance: 'Main reception',
       address: 'Plot 14 Nakasero Road, Kampala',
       display: 'online',
       timezone: 'Africa/Kampala',
@@ -755,9 +755,9 @@ export function createSeedDatabase(now = new Date()) {
     {
       id: 'entebbe-hub',
       slug: 'entebbe-hub',
-      code: 'EBB',
-      name: 'Entebbe Innovation Hub',
-      entrance: 'North lobby',
+      code: 'EBB-01',
+      name: 'Entebbe Project Site',
+      entrance: 'North gate',
       address: '22 Airport Road, Entebbe',
       display: 'online',
       timezone: 'Africa/Kampala',
@@ -769,9 +769,9 @@ export function createSeedDatabase(now = new Date()) {
     {
       id: 'jinja-campus',
       slug: 'jinja-campus',
-      code: 'JIN',
-      name: 'Jinja Field Campus',
-      entrance: 'Innovation wing',
+      code: 'JIN-01',
+      name: 'Jinja Regional Site',
+      entrance: 'Field office',
       address: '8 Nile Crescent, Jinja',
       display: 'offline',
       timezone: 'Africa/Kampala',
@@ -785,9 +785,9 @@ export function createSeedDatabase(now = new Date()) {
   const cohorts = [
     {
       id: 'cohort-2026-q4',
-      name: '2026 Q4 Kampala Cohort',
+      name: '2026 Q4 Kampala Project Team',
       campusId: 'kampala-central',
-      campus: 'Kampala Central',
+      campus: 'Kampala Central Office',
       programme: 'All Programmes',
       startDate: '2026-10-06',
       endDate: '2027-03-31',
@@ -797,9 +797,9 @@ export function createSeedDatabase(now = new Date()) {
     },
     {
       id: 'cohort-entebbe-2026-q4',
-      name: '2026 Q4 Entebbe Cohort',
+      name: '2026 Q4 Entebbe Project Team',
       campusId: 'entebbe-hub',
-      campus: 'Entebbe Innovation Hub',
+      campus: 'Entebbe Project Site',
       programme: 'Operations & Design',
       startDate: '2026-10-06',
       endDate: '2027-03-31',
@@ -815,7 +815,7 @@ export function createSeedDatabase(now = new Date()) {
       date: '2026-12-25',
       name: 'Christmas Day',
       campusId: 'all',
-      campus: 'All campuses',
+      campus: 'All project locations',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
       createdBy: 'system',
@@ -825,7 +825,7 @@ export function createSeedDatabase(now = new Date()) {
       date: '2026-12-26',
       name: 'Boxing Day',
       campusId: 'all',
-      campus: 'All campuses',
+      campus: 'All project locations',
       type: 'public_holiday',
       createdAt: '2026-10-01T08:00:00.000Z',
       createdBy: 'system',
@@ -835,8 +835,8 @@ export function createSeedDatabase(now = new Date()) {
   const displays = {
     'kampala-central': {
       site: 'kampala-central',
-      siteName: 'Kampala Central',
-      entrance: 'Main entrance',
+      siteName: 'Kampala Central Office',
+      entrance: 'Main reception',
       status: 'online',
       lastHeartbeatAt: new Date(now.getTime() - 4 * 1000).toISOString(),
       lastRotationAt: new Date(now.getTime() - 4 * 1000).toISOString(),
@@ -846,8 +846,8 @@ export function createSeedDatabase(now = new Date()) {
     },
     'entebbe-hub': {
       site: 'entebbe-hub',
-      siteName: 'Entebbe Innovation Hub',
-      entrance: 'North lobby',
+      siteName: 'Entebbe Project Site',
+      entrance: 'North gate',
       status: 'online',
       lastHeartbeatAt: new Date(now.getTime() - 11 * 1000).toISOString(),
       lastRotationAt: new Date(now.getTime() - 11 * 1000).toISOString(),
@@ -857,8 +857,8 @@ export function createSeedDatabase(now = new Date()) {
     },
     'jinja-campus': {
       site: 'jinja-campus',
-      siteName: 'Jinja Field Campus',
-      entrance: 'Innovation wing',
+      siteName: 'Jinja Regional Site',
+      entrance: 'Field office',
       status: 'offline',
       lastHeartbeatAt: jinjaLastSeen.toISOString(),
       lastRotationAt: jinjaLastSeen.toISOString(),
@@ -945,10 +945,52 @@ export function ensureDbSchema(db) {
   }
 
   if (!Array.isArray(db.campuses)) db.campuses = []
-  const codeDefaults = { 'kampala-central': 'KLA', 'entebbe-hub': 'EBB', 'jinja-campus': 'JIN' }
+  const codeDefaults = { 'kampala-central': 'KLA-HQ', 'entebbe-hub': 'EBB-01', 'jinja-campus': 'JIN-01' }
+  const legacyLocationMap = {
+    'kampala-central': {
+      oldName: 'Kampala Central',
+      name: 'Kampala Central Office',
+      oldCode: 'KLA',
+      code: 'KLA-HQ',
+      oldEntrance: 'Main entrance',
+      entrance: 'Main reception',
+      address: 'Plot 14 Nakasero Road, Kampala',
+    },
+    'entebbe-hub': {
+      oldName: 'Entebbe Innovation Hub',
+      name: 'Entebbe Project Site',
+      oldCode: 'EBB',
+      code: 'EBB-01',
+      oldEntrance: 'North lobby',
+      entrance: 'North gate',
+      address: '22 Airport Road, Entebbe',
+    },
+    'jinja-campus': {
+      oldName: 'Jinja Field Campus',
+      name: 'Jinja Regional Site',
+      oldCode: 'JIN',
+      code: 'JIN-01',
+      oldEntrance: 'Innovation wing',
+      entrance: 'Field office',
+      address: '8 Nile Crescent, Jinja',
+    },
+  }
+  const legacyNameRewrite = {
+    'Kampala Central': 'Kampala Central Office',
+    'Entebbe Innovation Hub': 'Entebbe Project Site',
+    'Jinja Field Campus': 'Jinja Regional Site',
+    'All campuses': 'All project locations',
+  }
   db.campuses.forEach((c) => {
-    if (!c.slug) c.slug = String(c.id || c.name || 'campus').toLowerCase().replace(/\s+/g, '-')
+    if (!c.slug) c.slug = String(c.id || c.name || 'location').toLowerCase().replace(/\s+/g, '-')
     if (!c.id) c.id = c.slug
+    const mig = legacyLocationMap[c.slug]
+    if (mig) {
+      if (!c.name || c.name === mig.oldName) c.name = mig.name
+      if (!c.code || c.code === mig.oldCode) c.code = mig.code
+      if (!c.entrance || c.entrance === mig.oldEntrance) c.entrance = mig.entrance
+      if (!c.address) c.address = mig.address
+    }
     if (!c.code) c.code = codeDefaults[c.slug] || c.slug.slice(0, 3).toUpperCase()
     if (!c.status) c.status = 'active'
     if (c.minDaysPerWeek == null) c.minDaysPerWeek = 2
@@ -966,9 +1008,9 @@ export function ensureDbSchema(db) {
     db.cohorts = [
       {
         id: 'cohort-2026-q4',
-        name: '2026 Q4 Kampala Cohort',
+        name: '2026 Q4 Kampala Project Team',
         campusId: 'kampala-central',
-        campus: 'Kampala Central',
+        campus: 'Kampala Central Office',
         programme: 'All Programmes',
         startDate: '2026-10-06',
         endDate: '2027-03-31',
@@ -977,6 +1019,12 @@ export function ensureDbSchema(db) {
         createdAt: '2026-10-01T08:00:00.000Z',
       },
     ]
+  } else {
+    db.cohorts.forEach((co) => {
+      if (co.name === '2026 Q4 Kampala Cohort') co.name = '2026 Q4 Kampala Project Team'
+      if (co.name === '2026 Q4 Entebbe Cohort') co.name = '2026 Q4 Entebbe Project Team'
+      if (co.campus && legacyNameRewrite[co.campus]) co.campus = legacyNameRewrite[co.campus]
+    })
   }
   if (!Array.isArray(db.holidays)) {
     db.holidays = [
@@ -985,12 +1033,30 @@ export function ensureDbSchema(db) {
         date: '2026-12-25',
         name: 'Christmas Day',
         campusId: 'all',
-        campus: 'All campuses',
+        campus: 'All project locations',
         type: 'public_holiday',
         createdAt: '2026-10-01T08:00:00.000Z',
         createdBy: 'superadmin@ias.org',
       },
     ]
+  } else {
+    db.holidays.forEach((h) => {
+      if (h.campus && legacyNameRewrite[h.campus]) h.campus = legacyNameRewrite[h.campus]
+    })
+  }
+  if (db.displays && typeof db.displays === 'object') {
+    for (const [slug, d] of Object.entries(db.displays)) {
+      const mig = legacyLocationMap[slug]
+      if (mig && d && typeof d === 'object') {
+        if (!d.siteName || d.siteName === mig.oldName) d.siteName = mig.name
+        if (!d.entrance || d.entrance === mig.oldEntrance) d.entrance = mig.entrance
+      }
+    }
+  }
+  if (db.sessions && typeof db.sessions === 'object') {
+    for (const s of Object.values(db.sessions)) {
+      if (s?.campus && legacyNameRewrite[s.campus]) s.campus = legacyNameRewrite[s.campus]
+    }
   }
 
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
@@ -1019,6 +1085,19 @@ export function ensureDbSchema(db) {
   if (!Array.isArray(db.webhooks)) db.webhooks = []
   if (!Array.isArray(db.satisfactionRatings)) db.satisfactionRatings = []
 
+  for (const t of Object.values(db.todayByUser)) {
+    if (t?.campus && legacyNameRewrite[t.campus]) t.campus = legacyNameRewrite[t.campus]
+  }
+  db.kioskTokens.forEach((kt) => {
+    if (kt?.campusName && legacyNameRewrite[kt.campusName]) kt.campusName = legacyNameRewrite[kt.campusName]
+  })
+  db.logbooks.forEach((lb) => {
+    if (lb?.campus && legacyNameRewrite[lb.campus]) lb.campus = legacyNameRewrite[lb.campus]
+  })
+  db.certificates.forEach((cert) => {
+    if (cert?.campus && legacyNameRewrite[cert.campus]) cert.campus = legacyNameRewrite[cert.campus]
+  })
+
   if (!Array.isArray(db.users)) db.users = []
   if (!Array.isArray(db.roster)) db.roster = []
 
@@ -1030,6 +1109,7 @@ export function ensureDbSchema(db) {
 
   // Enrich user & roster fields
   db.users.forEach((u, idx) => {
+    if (u.campus && legacyNameRewrite[u.campus]) u.campus = legacyNameRewrite[u.campus]
     if (u.phone === undefined) u.phone = `+256 772 ${String(300 + idx).padStart(3, '0')} 0000`
     if (u.studentRef === undefined) {
       u.studentRef = u.role === 'internee' ? `IAS-2026-${String(idx + 1).padStart(4, '0')}` : null
@@ -1051,6 +1131,7 @@ export function ensureDbSchema(db) {
   })
 
   db.roster.forEach((r) => {
+    if (r.campus && legacyNameRewrite[r.campus]) r.campus = legacyNameRewrite[r.campus]
     const u = db.users.find((user) => user.id === r.userId || user.rosterId === r.id)
     if (u) {
       if (!r.email) r.email = u.email
@@ -1163,7 +1244,7 @@ export function ensureUserToday(db, user, todayISO = isoDate(new Date())) {
       in: null,
       out: null,
       late: false,
-      campus: user.campus || 'Kampala Central',
+      campus: user.campus || 'Kampala Central Office',
       method: null,
     }
   }
@@ -1176,13 +1257,13 @@ export function getRoleAuthority(role) {
     return {
       role: 'super_admin',
       label: 'Super Admin',
-      scope: 'All campuses · Full system & role governance',
+      scope: 'All project locations · Full system & role governance',
       canPromoteAdmins: true,
       canApproveEvents: true,
       canCreateEvents: true,
       canAuditOnly: false,
       summary:
-        'Highest authority. Can grant or revoke Admin roles, approve or reject events, and manage all campuses and system settings.',
+        'Highest authority. Can grant or revoke Admin roles, approve or reject events, and manage all project locations and system settings.',
       permissions: [
         'manage_admin_roles',
         'approve_events',
@@ -1199,13 +1280,13 @@ export function getRoleAuthority(role) {
     return {
       role: 'programme_admin',
       label: 'Programme Admin',
-      scope: 'All campuses · Programme operations',
+      scope: 'All project locations · Programme operations',
       canPromoteAdmins: false,
       canApproveEvents: true,
       canCreateEvents: true,
       canAuditOnly: false,
       summary:
-        'Manages programme operations, campuses, and event approvals across all sites. Cannot grant or modify Admin roles.',
+        'Manages programme operations, project locations, and event approvals across all sites. Cannot grant or modify Admin roles.',
       permissions: [
         'approve_events',
         'create_events',
@@ -1220,13 +1301,13 @@ export function getRoleAuthority(role) {
   if (norm === 'campus_admin') {
     return {
       role: 'campus_admin',
-      label: 'Campus Admin',
-      scope: 'Assigned campus · Site administration',
+      label: 'Location Admin',
+      scope: 'Assigned project location · Site administration',
       canPromoteAdmins: false,
       canApproveEvents: true,
       canCreateEvents: true,
       canAuditOnly: false,
-      summary: 'Manages interns, supervisors, and event approvals within their assigned campus.',
+      summary: 'Manages members, supervisors, and event approvals within their assigned project location.',
       permissions: [
         'approve_events',
         'create_events',
@@ -1240,7 +1321,7 @@ export function getRoleAuthority(role) {
     return {
       role: 'supervisor',
       label: 'Supervisor / Organizer',
-      scope: 'Assigned campus · Attendance & event drafting',
+      scope: 'Assigned project location · Attendance & event drafting',
       canPromoteAdmins: false,
       canApproveEvents: false,
       canCreateEvents: true,
@@ -1259,7 +1340,7 @@ export function getRoleAuthority(role) {
     return {
       role: 'auditor',
       label: 'Auditor',
-      scope: 'All campuses · Read-only compliance',
+      scope: 'All project locations · Read-only compliance',
       canPromoteAdmins: false,
       canApproveEvents: false,
       canCreateEvents: false,
@@ -1272,7 +1353,7 @@ export function getRoleAuthority(role) {
     return {
       role: 'kiosk',
       label: 'Kiosk Terminal',
-      scope: 'Assigned campus · Display terminal',
+      scope: 'Assigned project location · Display terminal',
       canPromoteAdmins: false,
       canApproveEvents: false,
       canCreateEvents: false,
@@ -1283,7 +1364,7 @@ export function getRoleAuthority(role) {
   }
   return {
     role: 'internee',
-    label: 'Attendee / Intern',
+    label: 'Member / Attendee',
     scope: 'Personal · Check-in, logbook & approved events',
     canPromoteAdmins: false,
     canApproveEvents: false,

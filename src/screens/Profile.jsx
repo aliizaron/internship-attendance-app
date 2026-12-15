@@ -381,7 +381,7 @@ export function Profile() {
               </dd>
             </div>
             <div>
-              <dt>Student ref</dt>
+              <dt>Member / Staff ID</dt>
               <dd className="mono">{profile.studentRef || '—'}</dd>
             </div>
             <div>
@@ -389,7 +389,7 @@ export function Profile() {
               <dd>{profile.cohort || '—'}</dd>
             </div>
             <div>
-              <dt>Campus</dt>
+              <dt>Project Location</dt>
               <dd>{profile.campus}</dd>
             </div>
             <div>
@@ -517,7 +517,7 @@ export function Profile() {
         <div className="card card--flat stack stack-12">
           <div className="row between" style={{ gap: 8 }}>
             <div>
-              <div className="body strong ink">Internship Completion</div>
+              <div className="body strong ink">Activity / Project Completion</div>
               <div className="caption muted mono">Ref: {certCode}</div>
             </div>
             <span className={`badge badge--${certEligible ? 'present' : 'manual'}`}>
@@ -528,7 +528,7 @@ export function Profile() {
 
           <div>
             <div className="row between" style={{ marginBottom: 6 }}>
-              <span className="caption muted">Required internship hours</span>
+              <span className="caption muted">Required activity hours</span>
               <span className="caption mono strong ink">
                 {formatHoursShort(certHoursWorked)} / {formatHoursShort(certRequiredHours)} hrs ({certPct}%)
               </span>
@@ -538,7 +538,7 @@ export function Profile() {
               aria-valuenow={certPct}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label="Required internship hours progress"
+              aria-label="Required activity hours progress"
               style={{
                 height: 8,
                 borderRadius: 999,
@@ -582,9 +582,9 @@ export function Profile() {
         <div className="card card--flat stack stack-12">
           <p className="caption muted" style={{ lineHeight: '19px' }}>
             <strong>Retention policy:</strong> Attendance records, check-in snapshots (timestamp,
-            campus, verification method, and phone number), and schedule history are retained for
-            your active internship cohort and programme audit period, then anonymized or purged per
-            institutional policy. No GPS or background location is ever collected.
+            location, verification method, and phone number), and schedule history are retained for
+            your active project cohort and programme audit period, then anonymized or purged per
+            organizational policy. No GPS or background location is ever collected.
           </p>
           <Button
             variant="secondary"
@@ -615,7 +615,7 @@ export function Profile() {
         </div>
 
         <p className="caption dim center mt-24">
-          Internship Attendance · no location is ever collected.
+          Activity / Project Attendance · no location is ever collected.
         </p>
       </div>
 

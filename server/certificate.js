@@ -75,7 +75,7 @@ export function buildCertificateCode(db, user, now = new Date()) {
 }
 
 /**
- * Build certificate metadata payload for an intern without mutating DB.
+ * Build certificate metadata payload for a member without mutating DB.
  */
 export function computeUserCertificateData(db, user, now = new Date()) {
   const existing = (db?.certificates || []).find((c) => c.userId === user.id) || null
@@ -90,9 +90,9 @@ export function computeUserCertificateData(db, user, now = new Date()) {
     personId: user.rosterId || null,
     internName: user.name,
     studentRef: user.studentRef || user.rosterId || user.id,
-    campus: user.campus || 'Lagos Main',
-    campusId: user.campusId || 'lagos-main',
-    programme: user.programme || 'Internship Programme',
+    campus: user.campus || 'Kampala Central Office',
+    campusId: user.campusId || 'kampala-central',
+    programme: user.programme || 'Project Track',
     totalHours: metrics.totalHours,
     requiredHours,
     attendanceRate: metrics.attendanceRate,
@@ -193,7 +193,7 @@ function drawOfficialSeal(doc, cx, cy) {
 }
 
 /**
- * Generate a crisp, publication-grade landscape Certificate of Internship Completion PDF buffer.
+ * Generate a crisp, publication-grade landscape Certificate of Attendance & Completion PDF buffer.
  */
 export function generateCertificatePdfBuffer(cert) {
   return new Promise((resolve, reject) => {
@@ -202,9 +202,9 @@ export function generateCertificatePdfBuffer(cert) {
       layout: 'landscape',
       margins: { top: 0, bottom: 0, left: 0, right: 0 },
       info: {
-        Title: `Certificate of Internship Completion - ${cert.internName}`,
-        Author: 'Internship Attendance System (IAS)',
-        Subject: `Verified Internship Credential ${cert.code}`,
+        Title: `Certificate of Attendance & Completion - ${cert.internName}`,
+        Author: 'Universal Attendance & Project Platform',
+        Subject: `Verified Attendance Credential ${cert.code}`,
       },
     })
 
@@ -249,7 +249,7 @@ export function generateCertificatePdfBuffer(cert) {
       .fillColor('#0F766E')
       .font('Helvetica-Bold')
       .fontSize(9.5)
-      .text('INTERNSHIP ATTENDANCE SYSTEM   ·   NATIONAL INTERNSHIP PROGRAMME', 60, 102, {
+      .text('UNIVERSAL ATTENDANCE & PROJECT PLATFORM', 60, 102, {
         width: width - 120,
         align: 'center',
         characterSpacing: 1.5,
@@ -261,7 +261,7 @@ export function generateCertificatePdfBuffer(cert) {
       .fillColor('#0F172A')
       .font('Times-Bold')
       .fontSize(28)
-      .text('Certificate of Internship Completion', 60, 124, {
+      .text('Certificate of Attendance & Completion', 60, 124, {
         width: width - 120,
         align: 'center',
         lineBreak: false,
@@ -325,7 +325,7 @@ export function generateCertificatePdfBuffer(cert) {
       .font('Helvetica')
       .fontSize(11)
       .text(
-        `For demonstrating consistent professionalism, verified attendance, and daily logbook compliance at ${cert.campus} Campus in fulfillment of the structured internship curriculum.`,
+        `For demonstrating consistent professionalism, verified attendance, and daily logbook compliance at ${cert.campus} in fulfillment of the structured project requirements.`,
         115,
         274,
         {
@@ -354,7 +354,7 @@ export function generateCertificatePdfBuffer(cert) {
         sub: cert.eligible ? 'Completion threshold met' : 'Verified cumulative record',
       },
       {
-        label: 'CAMPUS & ISSUE DATE',
+        label: 'PROJECT LOCATION & ISSUE DATE',
         value: cert.campus,
         sub: `Issued ${formatCertificateDate(cert.issuedAt)}`,
       },
@@ -425,7 +425,7 @@ export function generateCertificatePdfBuffer(cert) {
       .fillColor('#475569')
       .font('Helvetica-Bold')
       .fontSize(8.5)
-      .text('Programme Director', leftSigCenter - 85, sigY + 6, {
+      .text('Project Director', leftSigCenter - 85, sigY + 6, {
         width: 170,
         align: 'center',
         lineBreak: false,
@@ -444,7 +444,7 @@ export function generateCertificatePdfBuffer(cert) {
       .fillColor('#475569')
       .font('Helvetica-Bold')
       .fontSize(8.5)
-      .text('Campus Operations Lead', rightSigCenter - 85, sigY + 6, {
+      .text('Location Operations Lead', rightSigCenter - 85, sigY + 6, {
         width: 170,
         align: 'center',
         lineBreak: false,

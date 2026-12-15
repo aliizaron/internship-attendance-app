@@ -53,7 +53,7 @@ function makeDay(date, h) {
     in: time(Math.floor(inMin / 60), inMin % 60),
     out: time(Math.floor(outMin / 60), outMin % 60),
     status: late ? 'late' : 'present',
-    campus: 'Kampala Central',
+    campus: 'Kampala Central Office',
     method: 'QR scan',
   }
 }
@@ -70,11 +70,11 @@ export function seedRecords(days, now = new Date()) {
       if (!days.includes(name)) continue
       const h = hash(isoDate(date) + 'status')
       if (h % 13 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: 'Kampala Central', method: null })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'absent', campus: 'Kampala Central Office', method: null })
         continue
       }
       if (h % 11 === 0) {
-        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: 'Kampala Central', method: 'Approved leave' })
+        out.push({ date: isoDate(date), in: null, out: null, status: 'excused', campus: 'Kampala Central Office', method: 'Approved leave' })
         continue
       }
       const rec = makeDay(date, h)
@@ -86,15 +86,24 @@ export function seedRecords(days, now = new Date()) {
 
 /* ---------------- Roster ---------------- */
 
+export const PROGRAMMES = [
+  'Engineering',
+  'Operations',
+  'Product & Design',
+  'Finance & Admin',
+  'Field Research',
+  'Data & Analytics',
+]
+
 const PEOPLE = [
   ['Daniel Ssemakula', 'Data & Analytics', 0],
-  ['Brenda Namazzi', 'Product Design', 0],
+  ['Brenda Namazzi', 'Product & Design', 0],
   ['Ivan Kato', 'Data & Analytics', 3],
   ['Prossy Nalule', 'Engineering', 2],
-  ['Moses Opio', 'Finance', 3],
+  ['Moses Opio', 'Finance & Admin', 3],
   ['Ritah Apili', 'Engineering', 1],
-  ['Samuel Tumwine', 'Product Design', 0],
-  ['Faith Birungi', 'Marketing', 2],
+  ['Samuel Tumwine', 'Product & Design', 0],
+  ['Faith Birungi', 'Field Research', 2],
   ['Joel Wamala', 'Operations', 0],
   ['Rebecca Akello', 'Engineering', 1],
 ]
@@ -178,7 +187,7 @@ export const REQUESTS = [
 ]
 
 export const ADMIN_CAMPUSES = [
-  { name: 'Kampala Central', expected: 48, present: 39, late: 4, absent: 3, unaccounted: 2, display: 'online' },
-  { name: 'Entebbe Innovation Hub', expected: 22, present: 18, late: 2, absent: 1, unaccounted: 1, display: 'online' },
-  { name: 'Jinja Field Campus', expected: 14, present: 11, late: 1, absent: 2, unaccounted: 0, display: 'offline' },
+  { name: 'Kampala Central Office', expected: 48, present: 39, late: 4, absent: 3, unaccounted: 2, display: 'online' },
+  { name: 'Entebbe Project Site', expected: 22, present: 18, late: 2, absent: 1, unaccounted: 1, display: 'online' },
+  { name: 'Jinja Regional Site', expected: 14, present: 11, late: 1, absent: 2, unaccounted: 0, display: 'offline' },
 ]

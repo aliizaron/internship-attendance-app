@@ -9,10 +9,10 @@ import { t } from '../../lib/i18n.js'
 const GIS_SCRIPT_ID = 'google-identity-services'
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 
-const CAMPUS_OPTIONS = ['Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
+const CAMPUS_OPTIONS = ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 
 const ACCOUNT_TYPES = [
-  { value: 'internee', label: 'Attendee / Internee' },
+  { value: 'internee', label: 'Attendee / Member' },
   { value: 'supervisor', label: 'Event Organizer / Supervisor' },
 ]
 
@@ -35,14 +35,14 @@ const ROLE_AUTHORITY_GUIDE = [
   {
     role: 'Programme Admin',
     email: null,
-    access: 'Permits events, configures programme rules, and manages campuses, cohorts & users',
+    access: 'Permits events, configures programme rules, and manages project locations, project teams & users',
     tone: 'var(--ink-800)',
     bg: '#eef1f3',
   },
   {
-    role: 'Campus Admin',
+    role: 'Location Admin',
     email: null,
-    access: 'Manages users, bound devices, and attendance sessions within an assigned campus',
+    access: 'Manages users, bound devices, and attendance sessions within an assigned project location',
     tone: 'var(--ink-800)',
     bg: '#eef1f3',
   },
@@ -61,7 +61,7 @@ const ROLE_AUTHORITY_GUIDE = [
     bg: '#eef1f3',
   },
   {
-    role: 'Attendee / Internee',
+    role: 'Attendee / Member',
     email: null,
     access: 'Checks in on bound device, maintains logbook, and joins approved events',
     tone: 'var(--status-present-fg)',
@@ -443,7 +443,7 @@ export function Login() {
             <div className="stack stack-12">
               <h1 className="display-m">Create account</h1>
               <p className="body-lg muted" style={{ maxWidth: 340 }}>
-                Register to check in, track attendance, or manage campus events.
+                Register to check in, track attendance, or manage project location events.
               </p>
             </div>
 
@@ -499,7 +499,7 @@ export function Login() {
                 />
               </Field>
 
-              <Field label="Campus / Organization" id="reg-campus">
+              <Field label="Project Location / Organization" id="reg-campus">
                 <select
                   id="reg-campus"
                   className="input"

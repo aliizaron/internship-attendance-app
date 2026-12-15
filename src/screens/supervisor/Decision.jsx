@@ -7,7 +7,7 @@ import * as apiModule from '../../lib/api.js'
 const api = apiModule.api || apiModule.default || apiModule
 
 const APPROVE_REASONS = [
-  'Verified with the internee',
+  'Verified with the member',
   'Device confirmed',
   'Supervisor witnessed arrival',
   'Technical fault on our side',
@@ -206,7 +206,7 @@ export function Decision({ item, onClose, onDone }) {
         <div className="context-block">
           <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
             <span className="strong">{item.name}</span>
-            <span className="caption muted">{item.campus || 'Lagos Main'}</span>
+            <span className="caption muted">{item.campus || 'Kampala Central Office'}</span>
           </div>
           <div className="row row-8 mt-4" style={{ flexWrap: 'wrap' }}>
             {item.issue && <Badge status="held">{item.issue}</Badge>}
@@ -253,7 +253,7 @@ export function Decision({ item, onClose, onDone }) {
             <Icon name="phone" size={16} />
             <span>
               <strong>Device replacement:</strong> Approving this new device will automatically revoke the
-              internee&apos;s previous approved handset.
+              member&apos;s previous approved handset.
             </span>
           </div>
         )}
@@ -306,7 +306,7 @@ export function Decision({ item, onClose, onDone }) {
               label="Reason"
               id="decision-reason"
               error={error}
-              hint="Kept in the audit trail. Never shown to the internee verbatim."
+              hint="Kept in the audit trail. Never shown to the member verbatim."
             >
               <select
                 id="decision-reason"

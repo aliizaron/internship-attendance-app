@@ -9,7 +9,7 @@ const AUDIT_CATEGORIES = [
   { value: 'attendance', label: 'Attendance & Scans' },
   { value: 'exception', label: 'Exceptions & Decisions' },
   { value: 'user', label: 'Users & Devices' },
-  { value: 'campus', label: 'Campuses, Cohorts & Holidays' },
+  { value: 'campus', label: 'Project Locations, Teams & Holidays' },
   { value: 'settings', label: 'Rules & Settings' },
   { value: 'flag', label: 'Fraud & Compliance Flags' },
   { value: 'retention', label: 'Privacy & Retention' },

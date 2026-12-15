@@ -152,7 +152,7 @@ function computeUserStats(user, records, now = new Date()) {
 }
 
 function deriveNameFromEmail(email) {
-  const local = email.split('@')[0] || 'Intern'
+  const local = email.split('@')[0] || 'Member'
   return local
     .split(/[._-]+/)
     .filter(Boolean)
@@ -166,7 +166,7 @@ function provisionUser(
     email,
     name,
     role = 'internee',
-    campusName = 'Kampala Central',
+    campusName = 'Kampala Central Office',
     programme = 'Data & Analytics',
     phone = null,
     studentRef = null,
@@ -213,7 +213,7 @@ function provisionUser(
     firstName: displayName.split(/\s+/)[0] || displayName,
     initials,
     role: resolvedRole,
-    campus: campusObj ? campusObj.name : 'Kampala Central',
+    campus: campusObj ? campusObj.name : 'Kampala Central Office',
     campusId: campusObj ? campusObj.slug : 'kampala-central',
     programme,
     phone: phone || null,
@@ -403,7 +403,7 @@ function requireRole(...roles) {
 
 function resolveScopedCampus(db, req, requestedCampusRef = null) {
   const raw = requestedCampusRef ? String(requestedCampusRef).trim() : ''
-  const isAll = !raw || ['all', 'all campuses'].includes(raw.toLowerCase())
+  const isAll = !raw || ['all', 'all campuses', 'all project locations', 'all locations', 'all sites'].includes(raw.toLowerCase())
 
   if (isCampusScopedRole(req.user.role)) {
     const ownCampus = resolveCampus(db, req.user.campusId || req.user.campus)
@@ -411,7 +411,7 @@ function resolveScopedCampus(db, req, requestedCampusRef = null) {
     if (!isAll) {
       const requested = resolveCampus(db, raw)
       if (!requested || requested.slug !== ownSlug) {
-        return { errorStatus: 403, error: 'Campus access restricted to your assigned campus.' }
+        return { errorStatus: 403, error: 'Access restricted to your assigned project location.' }
       }
     }
     return { campusSlug: ownSlug, campus: ownCampus, scoped: true }
@@ -420,7 +420,7 @@ function resolveScopedCampus(db, req, requestedCampusRef = null) {
   if (!isAll) {
     const requested = resolveCampus(db, raw)
     if (!requested) {
-      return { errorStatus: 404, error: `Unknown campus: ${raw}` }
+      return { errorStatus: 404, error: `Unknown project location: ${raw}` }
     }
     return { campusSlug: requested.slug, campus: requested, scoped: false }
   }
@@ -435,7 +435,7 @@ function assertTargetCampusAccess(db, req, targetCampusRef) {
   const targetCampus = resolveCampus(db, targetCampusRef)
   const targetSlug = targetCampus?.slug || targetCampusRef
   if (targetSlug && ownSlug && targetSlug !== ownSlug) {
-    return { errorStatus: 403, error: 'Cannot access or modify records outside your assigned campus.' }
+    return { errorStatus: 403, error: 'Cannot access or modify records outside your assigned project location.' }
   }
   return null
 }
@@ -744,7 +744,7 @@ function buildDailyDigest(db, { campusSlug = null, dateISO = isoDate(new Date())
   return {
     date: dateISO,
     campusId: campusSlug || 'all',
-    campus: campusSlug ? resolveCampus(db, campusSlug)?.name || campusSlug : 'All campuses',
+    campus: campusSlug ? resolveCampus(db, campusSlug)?.name || campusSlug : 'All project locations',
     scheduledTime: cfg.dailyDigestTime || '18:00',
     generatedAt: now.toISOString(),
     expected,
@@ -861,7 +861,7 @@ export function createApp() {
 
     const normalizedEmail = normalizeEmail(email)
     const campusRef =
-      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Kampala Central'
+      (campus && String(campus).trim()) || (campusId && String(campusId).trim()) || 'Kampala Central Office'
     const cleanPhone = phone != null && String(phone).trim() ? String(phone).trim() : null
     const cleanProgramme =
       programme != null && String(programme).trim()
@@ -1239,7 +1239,7 @@ export function createApp() {
       const requestedSite = String(req.query.site || req.body?.site || verified.campusSlug)
       const requestedCampus = resolveCampus(db, requestedSite)
       if (!requestedCampus || requestedCampus.slug !== verified.campusSlug) {
-        return res.status(403).json({ error: 'Kiosk key is not authorized for this campus' })
+        return res.status(403).json({ error: 'Kiosk key is not authorized for this project location' })
       }
       req.kioskAuth = verified
       return next()
@@ -1446,7 +1446,7 @@ export function createApp() {
           category: 'Security',
           targetType: 'campus',
           targetId: tokenCampus.slug,
-          summary: `Campus mismatch scan rejected: ${user.email} (${userCampus.slug}) scanned ${tokenCampus.slug}`,
+          summary: `Project location mismatch scan rejected: ${user.email} (${userCampus.slug}) scanned ${tokenCampus.slug}`,
         })
         const body = {
           ok: false,
@@ -1701,7 +1701,7 @@ export function createApp() {
       }
 
       // 7. Append immutable check_event + evaluate hold
-      const campusName = verification.campusName || user.campus || 'Kampala Central'
+      const campusName = verification.campusName || user.campus || 'Kampala Central Office'
       const shouldHold = riskScore >= 60 || isNewDevice || isOfflineDelayed
 
       if (!Array.isArray(db.checkEvents)) db.checkEvents = []
@@ -3205,7 +3205,7 @@ export function createApp() {
         queueId: item.id,
         personId: item.personId,
         userId: item.userId || targetUser?.id || null,
-        campus: item.campus || targetUser?.campus || 'Kampala Central',
+        campus: item.campus || targetUser?.campus || 'Kampala Central Office',
         campusId: item.campusId || targetUser?.campusId || 'kampala-central',
         requestId: item.requestId || null,
         approve,
@@ -3312,7 +3312,7 @@ export function createApp() {
                 in: item.atTime,
                 out: null,
                 status: late ? 'late' : 'present',
-                campus: targetUser.campus || 'Kampala Central',
+                campus: targetUser.campus || 'Kampala Central Office',
                 method: 'QR scan',
                 note: decision.reason,
               }
@@ -3368,7 +3368,7 @@ export function createApp() {
               in: atTime,
               out: idx >= 0 ? recs[idx].out : null,
               status: late ? 'late' : 'present',
-              campus: targetUser.campus || 'Kampala Central',
+              campus: targetUser.campus || 'Kampala Central Office',
               method: 'Offline sync',
               note: decision.reason,
             }
@@ -3427,7 +3427,7 @@ export function createApp() {
                   in: null,
                   out: null,
                   status: 'excused',
-                  campus: targetUser.campus || 'Kampala Central',
+                  campus: targetUser.campus || 'Kampala Central Office',
                   method: 'Approved leave',
                   note: decision.reason,
                 }
@@ -3437,7 +3437,7 @@ export function createApp() {
                   in: prevRec?.in || '08:00',
                   out: correctedTime || item.correctedOut || '17:00',
                   status: prevRec?.status === 'absent' ? 'present' : prevRec?.status || 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central',
+                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central Office',
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3447,7 +3447,7 @@ export function createApp() {
                   in: correctedTime || item.correctedIn || prevRec?.in || '08:00',
                   out: prevRec?.out || null,
                   status: 'present',
-                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central',
+                  campus: prevRec?.campus || targetUser.campus || 'Kampala Central Office',
                   method: 'Manual',
                   note: decision.reason,
                 }
@@ -3565,7 +3565,7 @@ export function createApp() {
       const { id } = req.params
       const db = loadDb()
       const intern = db.roster.find((p) => p.id === id || p.userId === id)
-      if (!intern) return res.status(404).json({ error: 'Intern not found' })
+      if (!intern) return res.status(404).json({ error: 'Member not found' })
 
       const scopeErr = assertTargetCampusAccess(db, req, intern.campusId || intern.campus)
       if (scopeErr) return res.status(scopeErr.errorStatus).json({ error: scopeErr.error })
@@ -3634,7 +3634,7 @@ export function createApp() {
 
       const outcome = await withDb((db) => {
         const intern = db.roster.find((p) => p.id === id || p.userId === id)
-        if (!intern) return { errorStatus: 404, error: 'Intern not found' }
+        if (!intern) return { errorStatus: 404, error: 'Member not found' }
 
         const scopeErr = assertTargetCampusAccess(db, req, intern.campusId || intern.campus)
         if (scopeErr) return scopeErr
@@ -3653,7 +3653,7 @@ export function createApp() {
           }
         }
 
-        const campus = body.campus || intern.campus || 'Kampala Central'
+        const campus = body.campus || intern.campus || 'Kampala Central Office'
         const record = {
           date,
           in: status === 'absent' || status === 'excused' ? null : inTime,
@@ -3786,7 +3786,7 @@ export function createApp() {
       const now = new Date()
       const outcome = await withDb((db) => {
         const intern = db.roster.find((p) => p.id === id || p.userId === id)
-        if (!intern) return { errorStatus: 404, error: 'Intern not found' }
+        if (!intern) return { errorStatus: 404, error: 'Member not found' }
 
         const scopeErr = assertTargetCampusAccess(db, req, intern.campusId || intern.campus)
         if (scopeErr) return scopeErr
@@ -4108,7 +4108,7 @@ export function createApp() {
 
       const report = buildSupervisorSummaryReport(db, {
         ...req.query,
-        campus: scope.campusSlug || req.query.campus || 'All campuses',
+        campus: scope.campusSlug || req.query.campus || 'All project locations',
       })
       res.json(report)
     },
@@ -4121,7 +4121,7 @@ export function createApp() {
     res.json(
       buildDailyRosterReport(db, {
         ...req.query,
-        campus: scope.campusSlug || req.query.campus || 'All campuses',
+        campus: scope.campusSlug || req.query.campus || 'All project locations',
       }),
     )
   }
@@ -4133,7 +4133,7 @@ export function createApp() {
     res.json(
       buildWeeklyComplianceReport(db, {
         ...req.query,
-        campus: scope.campusSlug || req.query.campus || 'All campuses',
+        campus: scope.campusSlug || req.query.campus || 'All project locations',
       }),
     )
   }
@@ -4145,7 +4145,7 @@ export function createApp() {
     res.json(
       buildMonthlySummaryReport(db, {
         ...req.query,
-        campus: scope.campusSlug || req.query.campus || 'All campuses',
+        campus: scope.campusSlug || req.query.campus || 'All project locations',
       }),
     )
   }
@@ -4209,7 +4209,7 @@ export function createApp() {
 
     const filters = {
       ...req.query,
-      campus: scope.campusSlug || req.query.campus || 'All campuses',
+      campus: scope.campusSlug || req.query.campus || 'All project locations',
     }
 
     const exported = await exportReport({
@@ -4545,7 +4545,7 @@ export function createApp() {
     } = req.body || {}
 
     if (!name || !String(name).trim()) {
-      return res.status(400).json({ error: 'Campus name is required' })
+      return res.status(400).json({ error: 'Project location name is required' })
     }
     const cleanName = String(name).trim()
     const cleanSlug =
@@ -4554,7 +4554,7 @@ export function createApp() {
 
     const outcome = await withDb((db) => {
       if (db.campuses.some((c) => c.slug === cleanSlug || c.name.toLowerCase() === cleanName.toLowerCase())) {
-        return { errorStatus: 409, error: 'A campus with that name or slug already exists.' }
+        return { errorStatus: 409, error: 'A project location with that name or slug already exists.' }
       }
       const campus = {
         id: cleanSlug,
@@ -4595,7 +4595,7 @@ export function createApp() {
         category: 'Campus',
         targetType: 'campus',
         targetId: cleanSlug,
-        summary: `${req.user.name} created campus ${cleanName} (${cleanSlug})`,
+        summary: `${req.user.name} created project location ${cleanName} (${cleanSlug})`,
         afterState: campus,
       })
 
@@ -4612,7 +4612,7 @@ export function createApp() {
 
     const outcome = await withDb((db) => {
       const campus = resolveCampus(db, id)
-      if (!campus) return { errorStatus: 404, error: 'Campus not found' }
+      if (!campus) return { errorStatus: 404, error: 'Project location not found' }
 
       const beforeState = structuredClone(campus)
       const prevName = campus.name
@@ -4683,7 +4683,7 @@ export function createApp() {
         targetId: campus.slug,
         beforeState,
         afterState: campus,
-        summary: `${req.user.name} updated campus ${campus.name}`,
+        summary: `${req.user.name} updated project location ${campus.name}`,
       })
 
       return { campus }
@@ -4697,7 +4697,7 @@ export function createApp() {
     const { id } = req.params
     const outcome = await withDb((db) => {
       const campus = resolveCampus(db, id)
-      if (!campus) return { errorStatus: 404, error: 'Campus not found' }
+      if (!campus) return { errorStatus: 404, error: 'Project location not found' }
 
       const scopeErr = assertTargetCampusAccess(db, req, campus.slug)
       if (scopeErr) return scopeErr
@@ -4712,7 +4712,7 @@ export function createApp() {
         category: 'Kiosk',
         targetType: 'campus',
         targetId: campus.slug,
-        summary: `${req.user.name} issued campus-scoped kiosk key for ${campus.name} (${creds.prefix})`,
+        summary: `${req.user.name} issued location-scoped kiosk key for ${campus.name} (${creds.prefix})`,
       })
 
       return creds
@@ -4775,7 +4775,7 @@ export function createApp() {
       } = req.body || {}
 
       if (!name || !String(name).trim()) {
-        return res.status(400).json({ error: 'Cohort name is required' })
+        return res.status(400).json({ error: 'Project team name is required' })
       }
 
       const outcome = await withDb((db) => {
@@ -4809,7 +4809,7 @@ export function createApp() {
           category: 'Cohort',
           targetType: 'cohort',
           targetId: cohort.id,
-          summary: `${req.user.name} created cohort ${cohort.name} (${cohort.campus})`,
+          summary: `${req.user.name} created project team ${cohort.name} (${cohort.campus})`,
           details: cohort,
         })
         return { cohort }
@@ -4830,7 +4830,7 @@ export function createApp() {
 
       const outcome = await withDb((db) => {
         const cohort = (db.cohorts || []).find((c) => c.id === id)
-        if (!cohort) return { errorStatus: 404, error: 'Cohort not found' }
+        if (!cohort) return { errorStatus: 404, error: 'Project team not found' }
 
         const scopeErr = assertTargetCampusAccess(db, req, cohort.campusId)
         if (scopeErr) return scopeErr
@@ -4845,7 +4845,7 @@ export function createApp() {
         }
         if (patch.campusId !== undefined || patch.campus !== undefined) {
           const campusObj = resolveCampus(db, patch.campusId || patch.campus)
-          if (!campusObj) return { errorStatus: 400, error: 'Unknown campus' }
+          if (!campusObj) return { errorStatus: 400, error: 'Unknown project location' }
           const nextScopeErr = assertTargetCampusAccess(db, req, campusObj.slug)
           if (nextScopeErr) return nextScopeErr
           cohort.campusId = campusObj.slug
@@ -4861,7 +4861,7 @@ export function createApp() {
           category: 'Cohort',
           targetType: 'cohort',
           targetId: cohort.id,
-          summary: `${req.user.name} updated cohort ${cohort.name}`,
+          summary: `${req.user.name} updated project team ${cohort.name}`,
           details: cohort,
         })
         return { cohort }
@@ -4881,19 +4881,20 @@ export function createApp() {
       const body = req.body || {}
       let rawRows = []
 
-      if (Array.isArray(body.internees)) rawRows = body.internees
+      if (Array.isArray(body.members)) rawRows = body.members
+      else if (Array.isArray(body.internees)) rawRows = body.internees
       else if (Array.isArray(body.interns)) rawRows = body.interns
       else if (Array.isArray(body.rows)) rawRows = body.rows
       else if (typeof body.csv === 'string') rawRows = parseCsvRows(body.csv)
       else if (typeof body === 'string') rawRows = parseCsvRows(body)
 
       if (!Array.isArray(rawRows) || rawRows.length === 0) {
-        return res.status(400).json({ error: 'Provide internees/rows array or csv string.' })
+        return res.status(400).json({ error: 'Provide members/rows array or csv string.' })
       }
 
       const outcome = await withDb((db) => {
         const cohort = (db.cohorts || []).find((c) => c.id === id)
-        if (!cohort) return { errorStatus: 404, error: 'Cohort not found' }
+        if (!cohort) return { errorStatus: 404, error: 'Project team not found' }
 
         const scopeErr = assertTargetCampusAccess(db, req, cohort.campusId)
         if (scopeErr) return scopeErr
@@ -4920,17 +4921,18 @@ export function createApp() {
           const rowCampus = row.campus || row.campusId || cohort.campusId
           const targetCampus = resolveCampus(db, rowCampus) || resolveCampus(db, cohort.campusId)
           if (isCampusScopedRole(req.user.role) && targetCampus.slug !== req.user.campusId) {
-            errors.push({ row: idx + 1, email, error: 'Campus outside your scope' })
+            errors.push({ row: idx + 1, email, error: 'Project location outside your scope' })
             return
           }
 
+          const hasSpecificTrack =
+            cohort.programme && !['all programmes', 'all tracks'].includes(cohort.programme.toLowerCase())
           const { user } = provisionUser(db, {
             email,
             name,
             role: 'internee',
             campusName: targetCampus.slug,
-            programme:
-              row.programme || (cohort.programme && cohort.programme !== 'All Programmes' ? cohort.programme : 'Data & Analytics'),
+            programme: row.programme || (hasSpecificTrack ? cohort.programme : 'Data & Analytics'),
             phone: row.phone || null,
             studentRef: row.studentRef || null,
             cohortId: cohort.id,
@@ -4950,7 +4952,7 @@ export function createApp() {
           category: 'Cohort',
           targetType: 'cohort',
           targetId: cohort.id,
-          summary: `${req.user.name} bulk imported ${createdUsers.length} internee(s) into ${cohort.name}`,
+          summary: `${req.user.name} bulk imported ${createdUsers.length} member(s) into ${cohort.name}`,
           details: { importedCount: createdUsers.length, skippedCount: skipped.length, errorCount: errors.length },
         })
 
@@ -5002,14 +5004,14 @@ export function createApp() {
 
       const outcome = await withDb((db) => {
         const rawCampus = campusId || campus || 'all'
-        const isAll = ['all', 'all campuses', ''].includes(String(rawCampus).toLowerCase())
+        const isAll = ['all', 'all campuses', 'all project locations', 'all locations', 'all sites', ''].includes(String(rawCampus).toLowerCase())
         if (isAll && isCampusScopedRole(req.user.role)) {
-          return { errorStatus: 403, error: 'Only Programme Admins can create programme-wide holidays.' }
+          return { errorStatus: 403, error: 'Only Programme Admins can create all-location holidays.' }
         }
         let targetCampus = null
         if (!isAll) {
           targetCampus = resolveCampus(db, rawCampus)
-          if (!targetCampus) return { errorStatus: 400, error: `Unknown campus: ${rawCampus}` }
+          if (!targetCampus) return { errorStatus: 400, error: `Unknown project location: ${rawCampus}` }
           const scopeErr = assertTargetCampusAccess(db, req, targetCampus.slug)
           if (scopeErr) return scopeErr
         }
@@ -5019,7 +5021,7 @@ export function createApp() {
           date: String(date),
           name: String(name).trim(),
           campusId: targetCampus ? targetCampus.slug : 'all',
-          campus: targetCampus ? targetCampus.name : 'All campuses',
+          campus: targetCampus ? targetCampus.name : 'All project locations',
           type: String(type || 'public_holiday'),
           createdAt: new Date().toISOString(),
           createdBy: req.user.email,
@@ -5060,7 +5062,7 @@ export function createApp() {
         const holiday = db.holidays[idx]
         if (isCampusScopedRole(req.user.role)) {
           if (!holiday.campusId || holiday.campusId === 'all' || holiday.campusId !== req.user.campusId) {
-            return { errorStatus: 403, error: 'Cannot delete holidays outside your campus.' }
+            return { errorStatus: 403, error: 'Cannot delete holidays outside your project location.' }
           }
         }
         db.holidays.splice(idx, 1)
@@ -5111,7 +5113,7 @@ export function createApp() {
         name,
         email,
         role = 'internee',
-        campus = 'Kampala Central',
+        campus = 'Kampala Central Office',
         programme = 'Data & Analytics',
         days,
         phone = null,
@@ -5346,7 +5348,7 @@ export function createApp() {
         }
         if (campus !== undefined) {
           const campusObj = resolveCampus(db, campus)
-          if (!campusObj) return { errorStatus: 400, error: `Unknown campus: ${campus}` }
+          if (!campusObj) return { errorStatus: 400, error: `Unknown project location: ${campus}` }
           const nextScopeErr = assertTargetCampusAccess(db, req, campusObj.slug)
           if (nextScopeErr) return nextScopeErr
           user.campus = campusObj.name

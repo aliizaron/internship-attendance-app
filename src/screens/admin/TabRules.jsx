@@ -262,7 +262,7 @@ export function TabRules({ settings, access, store, onReload }) {
       {!canManageGlobal && !isAuditor && (
         <div className="inline-note inline-note--info">
           <Icon name="lock" size={16} />
-          Global attendance rules and retention thresholds are read-only for Campus Admins (Programme Admin access required).
+          Global attendance rules and retention thresholds are read-only for Location Admins (Programme Admin access required).
         </div>
       )}
 
@@ -488,7 +488,7 @@ export function TabRules({ settings, access, store, onReload }) {
 
       <div className="card stack stack-16">
         <div>
-          <h2 className="subheading">Optional Campus Geofence &amp; Hours Milestone</h2>
+          <h2 className="subheading">Optional Project Location Geofence &amp; Hours Milestone</h2>
           <p className="caption muted mt-4">
             Optional GPS perimeter radius check during QR scan and programme completion hours target.
           </p>
@@ -500,13 +500,13 @@ export function TabRules({ settings, access, store, onReload }) {
             checked={Boolean(form.geofenceEnabled)}
             onChange={(e) => updateField('geofenceEnabled', e.target.checked)}
           />
-          <span className="body">Enforce optional campus geofence perimeter check on attendance scans</span>
+          <span className="body">Enforce optional project location geofence perimeter check on attendance scans</span>
         </label>
         <div className="kpi-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
           <Field
             label="Default Geofence Radius (meters)"
             id="set-geofenceRadiusMeters"
-            hint="Default 150m radius around campus coordinates."
+            hint="Default 150m radius around project location coordinates."
           >
             <input
               id="set-geofenceRadiusMeters"
@@ -520,9 +520,9 @@ export function TabRules({ settings, access, store, onReload }) {
             />
           </Field>
           <Field
-            label="Required Internship Hours Milestone"
+            label="Required Project Hours Milestone"
             id="set-requiredHours"
-            hint="Default 160h completion target for cohort analytics & certificates."
+            hint="Default 160h completion target for project team analytics & certificates."
           >
             <input
               id="set-requiredHours"

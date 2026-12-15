@@ -1,7 +1,7 @@
 {
-  "name": "IAS — Internship Attendance",
+  "name": "IAS — Universal Attendance & Project Platform",
   "short_name": "IAS",
-  "description": "Internship Attendance System for campus check-in, check-out, schedule management, and supervisor oversight.",
+  "description": "Universal Attendance & Project Platform for project location check-in, check-out, schedule management, and supervisor oversight.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

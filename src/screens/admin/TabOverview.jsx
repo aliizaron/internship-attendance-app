@@ -50,7 +50,7 @@ function metricTargetMeta(key, rawValue) {
       }
     case 'interneeSatisfaction':
       return {
-        label: 'Internee Satisfaction',
+        label: 'Member Satisfaction',
         target: 'Target >= 4.0 / 5',
         display: Number.isFinite(num) ? `${num.toFixed(1)} / 5` : '—',
         met: Number.isFinite(num) ? num >= 4 : null,
@@ -300,7 +300,7 @@ export function TabOverview({
 
       <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h2 className="subheading">Campus Attendance &amp; Kiosk Displays</h2>
+          <h2 className="subheading">Project Location Attendance &amp; Kiosk Displays</h2>
           <p className="caption muted mt-4">
             Displays online: {displayStats.onlineCount} / {campuses.length} · Offline:{' '}
             {displayStats.offlineCount} · Silence threshold: {silenceThresholdMinutes} min
@@ -352,7 +352,7 @@ export function TabOverview({
         <table className="table">
           <thead>
             <tr>
-              <th>Campus</th>
+              <th>Project Location</th>
               <th>Display Status</th>
               <th className="num">Expected</th>
               <th className="num">Present</th>

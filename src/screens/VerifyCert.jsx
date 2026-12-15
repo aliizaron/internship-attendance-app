@@ -80,7 +80,7 @@ function normalizeCertificate(res, fallbackCode) {
   if (!internName && !cert.certificateCode && !cert.code) return null
 
   return {
-    internName: internName || 'Verified Intern',
+    internName: internName || 'Verified Member',
     studentRef:
       cert.studentRef ||
       cert.studentId ||
@@ -142,7 +142,7 @@ export function VerifyCert({ code: propCode = '' }) {
         setResult({
           status: 'not_found',
           code: cleaned,
-          message: res?.message || 'No authentic IAS internship certificate matched this code.',
+          message: res?.message || 'No authentic attendance certificate matched this code.',
         })
       }
     } catch (err) {
@@ -151,7 +151,7 @@ export function VerifyCert({ code: propCode = '' }) {
         code: cleaned,
         message:
           err?.status === 404
-            ? 'No authentic IAS internship certificate matched this verification code.'
+            ? 'No authentic attendance certificate matched this verification code.'
             : err?.message || 'Unable to verify this certificate code right now.',
       })
     } finally {
@@ -234,11 +234,11 @@ export function VerifyCert({ code: propCode = '' }) {
               Public Credential Verification
             </span>
             <h1 className="display-m" style={{ color: 'var(--ink-900)', lineHeight: 1.2 }}>
-              Verify an IAS Internship Certificate
+              Verify an Attendance &amp; Completion Certificate
             </h1>
             <p className="body muted">
-              Universities, registrars, and employers can independently confirm the authenticity of
-              an internship attendance certificate using its unique verification code.
+              Organizations, partners, and employers can independently confirm the authenticity of
+              an attendance &amp; completion certificate using its unique verification code.
             </p>
           </div>
 
@@ -339,7 +339,7 @@ export function VerifyCert({ code: propCode = '' }) {
                   {result.cert.internName}
                 </div>
                 <div className="caption" style={{ color: '#245c42', marginTop: 2 }}>
-                  Issued by Internship Attendance System · Tamper-evident record confirmed
+                  Issued by Attendance &amp; Activity System · Tamper-evident record confirmed
                 </div>
               </div>
             </div>
@@ -353,10 +353,10 @@ export function VerifyCert({ code: propCode = '' }) {
                   gap: 16,
                 }}
               >
-                <MetaCell label="Intern Name" value={result.cert.internName} strong />
-                <MetaCell label="Student Ref" value={result.cert.studentRef} mono />
+                <MetaCell label="Member Name" value={result.cert.internName} strong />
+                <MetaCell label="Member / Staff ID" value={result.cert.studentRef} mono />
                 <MetaCell label="Programme" value={result.cert.programme} />
-                <MetaCell label="Campus" value={result.cert.campus} />
+                <MetaCell label="Project Location" value={result.cert.campus} />
                 <MetaCell
                   label="Verified Hours"
                   value={formatHours(result.cert.verifiedHours)}
@@ -463,7 +463,7 @@ export function VerifyCert({ code: propCode = '' }) {
                 )}
                 <p className="caption muted" style={{ marginTop: 4 }}>
                   Double-check the code printed on the PDF certificate (including hyphens) or ask
-                  the intern to regenerate their official IAS certificate.
+                  the member to regenerate their official certificate.
                 </p>
               </div>
             </div>

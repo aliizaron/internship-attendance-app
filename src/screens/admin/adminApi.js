@@ -19,9 +19,9 @@ export const ADMIN_ROLES = ['campus_admin', 'programme_admin', 'super_admin']
 export const NON_ADMIN_ROLES = ['internee', 'supervisor', 'auditor', 'kiosk']
 
 export const ROLE_LABELS = {
-  internee: 'Internee',
+  internee: 'Attendee / Member',
   supervisor: 'Supervisor',
-  campus_admin: 'Campus Admin',
+  campus_admin: 'Location Admin',
   programme_admin: 'Programme Admin',
   super_admin: 'Super Admin',
   admin: 'Programme Admin',
@@ -40,7 +40,7 @@ export const PROGRAMMES = [
 
 export const HOLIDAY_TYPES = [
   { value: 'public_holiday', label: 'Public Holiday' },
-  { value: 'campus_closure', label: 'Campus Closure' },
+  { value: 'campus_closure', label: 'Location Closure' },
   { value: 'maintenance', label: 'Maintenance / Lockdown' },
   { value: 'special_event', label: 'Special Event' },
 ]
@@ -162,7 +162,7 @@ export function matchesCampusScope(item, access) {
   if (!scopeName && !scopeId) return true
   const itemCampus = String(item?.campus || item?.campusName || item?.name || '').toLowerCase()
   const itemCampusId = String(item?.campusId || item?.slug || item?.site || item?.id || '').toLowerCase()
-  if (itemCampusId === 'all' || itemCampus === 'all campuses') return true
+  if (itemCampusId === 'all' || itemCampus === 'all campuses' || itemCampus === 'all project locations') return true
   return (
     (scopeName && itemCampus === scopeName) ||
     (scopeId && itemCampusId === scopeId) ||

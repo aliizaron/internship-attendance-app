@@ -8,7 +8,7 @@ import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
 
-const CAMPUSES = ['All campuses', 'Lagos Main', 'Abuja Annex', 'Ibadan Hub']
+const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function initialsFor(name) {
@@ -217,8 +217,8 @@ function CampusComparisonChart({ data }) {
     return (
       <Empty
         icon="monitor"
-        title="No campus comparison data"
-        body="Campus attendance and punctuality metrics will appear here."
+        title="No location comparison data"
+        body="Project Location attendance and punctuality metrics will appear here."
       />
     )
   }
@@ -237,7 +237,7 @@ function CampusComparisonChart({ data }) {
       viewBox={`0 0 ${width} ${height}`}
       style={{ width: '100%', height: 'auto', display: 'block' }}
       role="img"
-      aria-label="Campus Punctuality and Attendance Comparison"
+      aria-label="Project Location Punctuality and Attendance Comparison"
     >
       {/* Legend */}
       <g transform={`translate(${padL}, 8)`}>
@@ -270,7 +270,7 @@ function CampusComparisonChart({ data }) {
         const y0 = padT + idx * rowH
         const att = clampPct(c.attendanceRate ?? c.rate ?? 0)
         const onTime = clampPct(c.onTimeRate ?? c.punctualityRate ?? 0)
-        const name = c.campus || c.name || `Campus ${idx + 1}`
+        const name = c.campus || c.name || `Project Location ${idx + 1}`
 
         return (
           <g key={name}>
@@ -292,7 +292,7 @@ function CampusComparisonChart({ data }) {
                 fontSize="10.5"
                 fill="#5c6876"
               >
-                {c.total} interns
+                {c.total} members
               </text>
             )}
 
@@ -467,7 +467,7 @@ function WeekdayHeatmap({ data }) {
 
 function buildFallbackAnalytics(roster, campusFilter) {
   const filtered = roster.filter(
-    (p) => campusFilter === 'All campuses' || (p.campus || 'Lagos Main') === campusFilter,
+    (p) => campusFilter === 'All locations' || (p.campus || 'Kampala Central Office') === campusFilter,
   )
   const atRisk = filtered
     .filter((p) => {
@@ -488,8 +488,8 @@ function buildFallbackAnalytics(roster, campusFilter) {
         id: p.id,
         name: p.name,
         initials: p.initials || initialsFor(p.name),
-        campus: p.campus || 'Lagos Main',
-        programme: p.programme || 'Internship',
+        campus: p.campus || 'Kampala Central Office',
+        programme: p.programme || 'Activity / Project',
         riskLevel: isAbsent ? 'high' : 'medium',
         riskScore: isAbsent ? 82 : 58,
         reasons,
@@ -500,10 +500,12 @@ function buildFallbackAnalytics(roster, campusFilter) {
     })
 
   const campusNames =
-    campusFilter === 'All campuses' ? ['Lagos Main', 'Abuja Annex', 'Ibadan Hub'] : [campusFilter]
+    campusFilter === 'All locations'
+      ? ['Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
+      : [campusFilter]
 
   const campusComparison = campusNames.map((name) => {
-    const sub = roster.filter((p) => (p.campus || 'Lagos Main') === name)
+    const sub = roster.filter((p) => (p.campus || 'Kampala Central Office') === name)
     const total = sub.length || 1
     const presentCount = sub.filter((p) => !['absent', 'unaccounted'].includes(String(p.status || '').toLowerCase())).length
     const onTimeCount = sub.filter((p) => ['present', 'manual'].includes(String(p.status || '').toLowerCase())).length
@@ -540,9 +542,9 @@ export function Analytics() {
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
   const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Lagos Main'
+  const lockedCampus = profile.campus || 'Kampala Central Office'
 
-  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
+  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
   const [riskFilter, setRiskFilter] = useState('all')
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -560,7 +562,7 @@ export function Analytics() {
     setLoading(true)
     setError('')
     try {
-      const params = effectiveCampus !== 'All campuses' ? { campus: effectiveCampus } : {}
+      const params = effectiveCampus !== 'All locations' ? { campus: effectiveCampus } : {}
       let data = null
       if (typeof api?.getSupervisorAnalytics === 'function') {
         data = await api.getSupervisorAnalytics(params)
@@ -658,15 +660,15 @@ export function Analytics() {
       <PageHead
         eyebrow="Intelligence"
         title="Attendance Analytics"
-        meta={`Predictive risk radar and cohort attendance telemetry${effectiveCampus !== 'All campuses' ? ` · ${effectiveCampus}` : ''}`}
+        meta={`Predictive risk radar and cohort attendance telemetry${effectiveCampus !== 'All locations' ? ` · ${effectiveCampus}` : ''}`}
         actions={
           <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             <select
               className="select"
-              aria-label="Filter analytics by campus"
+              aria-label="Filter analytics by location"
               value={effectiveCampus}
               disabled={isCampusLocked}
-              title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by campus'}
+              title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by location'}
               onChange={(e) => setCampus(e.target.value)}
               style={{ width: 175, height: 40 }}
             >
@@ -699,7 +701,7 @@ export function Analytics() {
         <Kpi label="Avg Attendance" value={`${resolved.summary.avgAttendanceRate}%`} />
         <Kpi label="On-Time Rate" value={`${resolved.summary.onTimeRate}%`} />
         <Kpi
-          label="At-Risk Interns"
+          label="At-Risk Members"
           value={resolved.summary.atRiskCount}
           tone={resolved.summary.atRiskCount > 0 ? 'late' : undefined}
         />
@@ -717,10 +719,10 @@ export function Analytics() {
           <div>
             <div className="eyebrow">Predictive Radar</div>
             <h2 id="at-risk-radar-title" className="subheading mt-4">
-              At-Risk Intern Radar
+              At-Risk Member Radar
             </h2>
             <p className="caption muted mt-4">
-              Flags interns showing attendance shortfalls, repeated lateness, missing logbooks, or low logged hours.
+              Flags members showing attendance shortfalls, repeated lateness, missing logbooks, or low logged hours.
             </p>
           </div>
 
@@ -752,11 +754,11 @@ export function Analytics() {
         ) : filteredAtRisk.length === 0 ? (
           <Empty
             icon="checkCircle"
-            title="No interns flagged at risk"
+            title="No members flagged at risk"
             body={
               riskFilter === 'all'
-                ? 'All interns in this scope are currently meeting attendance and logbook milestones.'
-                : `No interns match the ${riskFilter} risk tier.`
+                ? 'All members in this scope are currently meeting attendance and logbook milestones.'
+                : `No members match the ${riskFilter} risk tier.`
             }
           />
         ) : (
@@ -797,7 +799,7 @@ export function Analytics() {
                       />
                       <div className="stack stack-8" style={{ flex: 1, minWidth: 0 }}>
                         <div className="row row-8" style={{ flexWrap: 'wrap' }}>
-                          <span className="strong ink">{intern.name || 'Intern'}</span>
+                          <span className="strong ink">{intern.name || 'Member'}</span>
                           <span className={`badge ${isHigh ? 'badge--absent' : 'badge--late'}`}>
                             <Icon name="alert" size={12} strokeWidth={2.2} />
                             {isHigh ? 'High Risk' : 'Medium Risk'}
@@ -881,7 +883,7 @@ export function Analytics() {
               <div className="eyebrow">14-Day Trajectory</div>
               <h2 className="subheading mt-4">14-Day Attendance Trend</h2>
             </div>
-            <span className="caption muted">Daily attendance percentage across scheduled internees</span>
+            <span className="caption muted">Daily attendance percentage across scheduled members</span>
           </div>
           <TrendChart14d data={resolved.trend14d} />
         </div>
@@ -897,9 +899,9 @@ export function Analytics() {
           <div className="card">
             <div className="mb-16">
               <div className="eyebrow">Site Benchmarks</div>
-              <h2 className="subheading mt-4">Campus Punctuality &amp; Attendance</h2>
+              <h2 className="subheading mt-4">Project Location Punctuality &amp; Attendance</h2>
               <p className="caption muted mt-4">
-                Comparison of overall attendance rate vs on-time check-ins by campus.
+                Comparison of overall attendance rate vs on-time check-ins by location.
               </p>
             </div>
             <CampusComparisonChart data={resolved.campusComparison} />

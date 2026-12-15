@@ -10,9 +10,9 @@ const TOKEN_REFRESH_MIN_MS = 30000
 const HEARTBEAT_INTERVAL_MS = 30000
 
 const CAMPUSES = [
-  { slug: 'kampala-central', name: 'Kampala Central' },
-  { slug: 'entebbe-hub', name: 'Entebbe Innovation Hub' },
-  { slug: 'jinja-campus', name: 'Jinja Field Campus' },
+  { slug: 'kampala-central', name: 'Kampala Central Office' },
+  { slug: 'entebbe-hub', name: 'Entebbe Project Site' },
+  { slug: 'jinja-campus', name: 'Jinja Regional Site' },
 ]
 
 function loadKioskKey() {
@@ -397,7 +397,7 @@ export function Kiosk() {
         <div className="row row-8" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <div
             role="group"
-            aria-label="Campus switcher"
+            aria-label="Project Location switcher"
             style={{
               display: 'inline-flex',
               gap: 4,
@@ -687,7 +687,7 @@ export function Kiosk() {
       {!displayOffline && activeState === 'cancelled' && (
         <div className="kiosk__msg">
           <div>
-            <h2>{tokenData?.holidayName || 'Holiday — Campus closed'}</h2>
+            <h2>{tokenData?.holidayName || 'Holiday — Project Location closed'}</h2>
             <p>
               {tokenData?.cancelReason ||
                 tokenData?.reason ||
@@ -727,7 +727,7 @@ export function Kiosk() {
         >
           <form className="stack stack-16" onSubmit={saveKeySubmit}>
             <p className="body muted">
-              Enter the campus display key (<span className="mono">X-Kiosk-Key</span>) if this
+              Enter the location display key (<span className="mono">X-Kiosk-Key</span>) if this
               terminal is locked to a kiosk service account. Leave blank if no terminal key is
               required for this site.
             </p>

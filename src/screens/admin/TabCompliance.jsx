@@ -9,7 +9,7 @@ const EXPORT_CARDS = [
     type: 'daily',
     code: 'C.1',
     title: 'Daily Roster',
-    description: 'Watermarked daily check-in/out status across expected internees and campuses.',
+    description: 'Watermarked daily check-in/out status across expected members and project locations.',
   },
   {
     key: 'weekly',
@@ -77,7 +77,7 @@ export function TabCompliance({ flags, access, store, onReload }) {
         fallbackColumns: [
           { label: 'Name', value: (r) => r.name || '' },
           { label: 'Programme', value: (r) => r.programme || '' },
-          { label: 'Campus', value: (r) => r.campus || '' },
+          { label: 'Project Location', value: (r) => r.campus || '' },
           { label: 'Status', value: (r) => r.status || '' },
           { label: 'In', value: (r) => r.in || '' },
           { label: 'Out', value: (r) => r.out || '' },
@@ -123,8 +123,8 @@ export function TabCompliance({ flags, access, store, onReload }) {
       setDecisionModal(null)
       store.showToast(
         action === 'confirm'
-          ? `Confirmed fraud flag for ${flag.internName || flag.name || 'internee'}`
-          : `Dismissed flag for ${flag.internName || flag.name || 'internee'}`,
+          ? `Confirmed fraud flag for ${flag.internName || flag.name || 'member'}`
+          : `Dismissed flag for ${flag.internName || flag.name || 'member'}`,
       )
       await onReload()
     } catch (err) {
@@ -140,7 +140,7 @@ export function TabCompliance({ flags, access, store, onReload }) {
         <div>
           <h2 className="subheading">Watermarked Compliance Reports</h2>
           <p className="caption muted mt-4">
-            Authenticated downloads stamped with exporter identity, campus scope, and generation timestamp.
+            Authenticated downloads stamped with exporter identity, project location scope, and generation timestamp.
           </p>
         </div>
 
@@ -190,7 +190,7 @@ export function TabCompliance({ flags, access, store, onReload }) {
             <label className="search" style={{ width: 220, height: 38 }}>
               <Icon name="search" size={15} />
               <input
-                placeholder="Search intern or flag"
+                placeholder="Search member or flag"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search flagged sign-ins"
@@ -215,8 +215,8 @@ export function TabCompliance({ flags, access, store, onReload }) {
           <table className="table">
             <thead>
               <tr>
-                <th>Intern</th>
-                <th>Campus</th>
+                <th>Member</th>
+                <th>Project Location</th>
                 <th>Timestamp</th>
                 <th>Risk Score</th>
                 <th>Flags</th>
@@ -243,7 +243,7 @@ export function TabCompliance({ flags, access, store, onReload }) {
                   return (
                     <tr key={f.id}>
                       <td>
-                        <div className="strong">{f.internName || f.name || 'Internee'}</div>
+                        <div className="strong">{f.internName || f.name || 'Member'}</div>
                         <div className="caption muted">{f.internEmail || f.email || '—'}</div>
                       </td>
                       <td>{f.campus || '—'}</td>
@@ -329,7 +329,7 @@ export function TabCompliance({ flags, access, store, onReload }) {
           <form className="stack stack-16" onSubmit={submitDecision}>
             <div className="context-block">
               <div className="caption muted">
-                Risk Score: <strong className="mono-sm">{decisionModal.flag.riskScore ?? 0}/100</strong> · Campus:{' '}
+                Risk Score: <strong className="mono-sm">{decisionModal.flag.riskScore ?? 0}/100</strong> · Project Location:{' '}
                 <strong>{decisionModal.flag.campus || '—'}</strong>
               </div>
               <div className="caption muted">
@@ -350,8 +350,8 @@ export function TabCompliance({ flags, access, store, onReload }) {
                 className="textarea"
                 placeholder={
                   decisionModal.action === 'confirm'
-                    ? 'e.g. Confirmed proxy scan across two campuses within 4 minutes.'
-                    : 'e.g. Verified with supervisor; internee changed device at reception.'
+                    ? 'e.g. Confirmed proxy scan across two project locations within 4 minutes.'
+                    : 'e.g. Verified with supervisor; member changed device at reception.'
                 }
                 value={reason}
                 onChange={(e) => {

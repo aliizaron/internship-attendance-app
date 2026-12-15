@@ -25,7 +25,7 @@ const ALL_TABS = {
 const ROLE_TABS = {
   programme_admin: [
     ['overview', 'Overview & Metrics'],
-    ['campuses', 'Campuses, Cohorts & Holidays'],
+    ['campuses', 'Project Locations, Teams & Holidays'],
     ['users', 'Users & Devices'],
     ['rules', 'Rules & Settings'],
     ['audit', 'Audit & Restore Drills'],
@@ -34,8 +34,8 @@ const ROLE_TABS = {
   ],
   campus_admin: [
     ['overview', 'Overview & Metrics'],
-    ['campuses', 'Campuses & Holidays'],
-    ['users', 'Campus Users & Devices'],
+    ['campuses', 'Project Locations & Holidays'],
+    ['users', 'Location Users & Devices'],
     ['compliance', 'Compliance & Flags'],
   ],
   auditor: [
@@ -57,12 +57,12 @@ const AUTHORITY_BANNERS = {
   programme_admin: {
     tone: 'inline-note--info',
     icon: 'checkCircle',
-    text: 'Programme Admin · Can permit event starts & manage campuses/rules',
+    text: 'Programme Admin · Can permit event starts & manage project locations/rules',
   },
   campus_admin: {
     tone: 'inline-note--warn',
     icon: 'info',
-    text: 'Campus Admin · Campus-scoped management & event permit',
+    text: 'Location Admin · Location-scoped management & event permit',
   },
   auditor: {
     tone: 'inline-note--info',
@@ -114,10 +114,10 @@ export function AdminShell({ children, access, activeTab, counts = {} }) {
     initials: rawUser.initials || initialsFor(name),
     campus:
       role === 'campus_admin'
-        ? access?.campusScope || rawUser.campus || 'Assigned campus'
+        ? access?.campusScope || rawUser.campus || 'Assigned project location'
         : isAuditor
           ? 'Auditor · Read-Only'
-          : rawUser.campus || 'All campuses',
+          : rawUser.campus || 'All project locations',
   }
 
   const tabs = getAdminTabs(role)
@@ -166,7 +166,7 @@ export function AdminShell({ children, access, activeTab, counts = {} }) {
     : isSuperAdmin
       ? 'Super Admin'
       : role === 'campus_admin'
-        ? 'Campus Admin'
+        ? 'Location Admin'
         : 'Programme Admin'
 
   const authorityBanner = AUTHORITY_BANNERS[role] || AUTHORITY_BANNERS.programme_admin

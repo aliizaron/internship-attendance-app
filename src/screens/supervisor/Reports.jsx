@@ -66,7 +66,7 @@ export function Reports() {
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
   const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Lagos Main'
+  const lockedCampus = profile.campus || 'Kampala Central Office'
 
   const [reportType, setReportType] = useState('daily')
   const [range, setRange] = useState('this_week')
@@ -76,7 +76,7 @@ export function Reports() {
     return iso(d)
   })
   const [to, setTo] = useState(() => iso(now))
-  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
+  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
   const [programme, setProgramme] = useState('All programmes')
   const [reportData, setReportData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -113,7 +113,7 @@ export function Reports() {
         range,
         from: dateBounds.from,
         to: dateBounds.to,
-        ...(effectiveCampus !== 'All campuses' ? { campus: effectiveCampus } : {}),
+        ...(effectiveCampus !== 'All locations' ? { campus: effectiveCampus } : {}),
         ...(programme !== 'All programmes' ? { programme } : {}),
       }
 
@@ -158,7 +158,7 @@ export function Reports() {
         date: d.date || d.at || iso(now),
       }))
       return [...pending, ...resolved].filter((r) => {
-        if (effectiveCampus !== 'All campuses' && (r.campus || 'Lagos Main') !== effectiveCampus) return false
+        if (effectiveCampus !== 'All locations' && (r.campus || 'Kampala Central Office') !== effectiveCampus) return false
         if (programme !== 'All programmes' && r.programme && r.programme !== programme) return false
         return true
       })
@@ -166,7 +166,7 @@ export function Reports() {
 
     return roster
       .filter((p) => {
-        if (effectiveCampus !== 'All campuses' && (p.campus || 'Lagos Main') !== effectiveCampus) return false
+        if (effectiveCampus !== 'All locations' && (p.campus || 'Kampala Central Office') !== effectiveCampus) return false
         if (programme !== 'All programmes' && p.programme !== programme) return false
         return true
       })
@@ -251,11 +251,11 @@ export function Reports() {
   const exportLocalCsvFallback = () => {
     const csv = toCsv(rows, [
       { label: 'Date', value: (r) => r.date || dateBounds.to || '' },
-      { label: 'Student Ref', value: (r) => r.studentRef || '' },
+      { label: 'Member / Staff ID', value: (r) => r.studentRef || '' },
       { label: 'Name', value: (r) => r.name || '' },
       { label: 'Cohort', value: (r) => r.cohort || '' },
       { label: 'Programme', value: (r) => r.programme || '' },
-      { label: 'Campus', value: (r) => r.campus || 'Lagos Main' },
+      { label: 'Project Location', value: (r) => r.campus || 'Kampala Central Office' },
       { label: 'Status', value: (r) => r.status || '' },
       { label: 'In', value: (r) => r.in || r.inTime || '' },
       { label: 'Out', value: (r) => r.out || r.outTime || '' },
@@ -274,7 +274,7 @@ export function Reports() {
         range,
         from: dateBounds.from,
         to: dateBounds.to,
-        ...(effectiveCampus !== 'All campuses' ? { campus: effectiveCampus } : {}),
+        ...(effectiveCampus !== 'All locations' ? { campus: effectiveCampus } : {}),
         ...(programme !== 'All programmes' ? { programme } : {}),
       }
 
@@ -330,7 +330,7 @@ export function Reports() {
       <PageHead
         eyebrow="Reports"
         title="Attendance reports"
-        meta="Select a standard IAS report type, date range, campus, or programme and export watermarked CSV or PDF."
+        meta="Select a standard IAS report type, date range, location, or programme and export watermarked CSV or PDF."
         actions={
           <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             <Button
@@ -418,20 +418,20 @@ export function Reports() {
           )}
 
           <div className="field" style={{ minWidth: 165 }}>
-            <span className="field__label">Campus</span>
+            <span className="field__label">Project Location</span>
             <select
               className="select"
               value={effectiveCampus}
               disabled={isCampusLocked}
               onChange={(e) => setCampus(e.target.value)}
               style={{ height: 40 }}
-              aria-label="Report campus"
+              aria-label="Report location"
             >
               {isCampusLocked ? (
                 <option value={lockedCampus}>{lockedCampus} (Locked)</option>
               ) : (
                 <>
-                  <option value="All campuses">All campuses</option>
+                  <option value="All locations">All locations</option>
                   {ADMIN_CAMPUSES.map((c) => (
                     <option key={c.name} value={c.name}>
                       {c.name}
@@ -506,11 +506,11 @@ export function Reports() {
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Student Ref</th>
+                <th>Member / Staff ID</th>
                 <th>Name</th>
                 <th>Cohort</th>
                 <th>Programme</th>
-                <th>Campus</th>
+                <th>Project Location</th>
                 <th>Scheduled</th>
                 <th>Status</th>
                 <th className="num">Check-In</th>
@@ -529,7 +529,7 @@ export function Reports() {
                       <Icon name="file" size={28} />
                       <div className="empty__title">No matching attendance rows</div>
                       <div className="empty__body">
-                        Try selecting a wider date range or clearing the campus/programme filter.
+                        Try selecting a wider date range or clearing the location/programme filter.
                       </div>
                     </div>
                   </td>
@@ -544,7 +544,7 @@ export function Reports() {
                       <td className="strong">{p.name}</td>
                       <td className="caption muted">{p.cohort || '—'}</td>
                       <td className="caption muted">{p.programme || '—'}</td>
-                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td className="caption muted">{p.campus || 'Kampala Central Office'}</td>
                       <td className="caption">{p.expectedToday === false ? 'No' : 'Yes'}</td>
                       <td>
                         <Badge status={normStatus(p.status) === 'half_day' ? 'late' : p.status}>
@@ -571,7 +571,7 @@ export function Reports() {
               <tr>
                 <th>Name</th>
                 <th>Programme</th>
-                <th>Campus</th>
+                <th>Project Location</th>
                 <th className="num">Committed</th>
                 <th className="num">Present</th>
                 <th className="num">Late</th>
@@ -587,7 +587,7 @@ export function Reports() {
                       <Icon name="file" size={28} />
                       <div className="empty__title">No matching weekly compliance rows</div>
                       <div className="empty__body">
-                        Try selecting a wider date range or clearing the campus/programme filter.
+                        Try selecting a wider date range or clearing the location/programme filter.
                       </div>
                     </div>
                   </td>
@@ -609,7 +609,7 @@ export function Reports() {
                         {p.studentRef && <div className="caption mono muted">{p.studentRef}</div>}
                       </td>
                       <td className="caption muted">{p.programme || '—'}</td>
-                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td className="caption muted">{p.campus || 'Kampala Central Office'}</td>
                       <td className="num">{p.committedDays ?? p.days?.length ?? 2}</td>
                       <td className="num">{p.daysPresent ?? (normStatus(p.status) === 'present' ? 1 : 0)}</td>
                       <td className="num">{p.daysLate ?? (normStatus(p.status) === 'late' ? 1 : 0)}</td>
@@ -628,7 +628,7 @@ export function Reports() {
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Internee</th>
+                <th>Member</th>
                 <th>Issue / Type</th>
                 <th>Status</th>
                 <th className="num">Risk Score</th>
@@ -657,7 +657,7 @@ export function Reports() {
                       <td className="mono-sm muted">{r.date || '—'}</td>
                       <td>
                         <div className="strong">{r.name || r.personName || '—'}</div>
-                        <div className="caption muted">{r.campus || 'Lagos Main'}</div>
+                        <div className="caption muted">{r.campus || 'Kampala Central Office'}</div>
                       </td>
                       <td className="body">{r.issue || r.type || r.requested || 'Exception'}</td>
                       <td>
@@ -680,7 +680,7 @@ export function Reports() {
               <tr>
                 <th>Name</th>
                 <th>Programme</th>
-                <th>Campus</th>
+                <th>Project Location</th>
                 <th>Status</th>
                 <th className="num">In</th>
                 <th className="num">Out</th>
@@ -695,7 +695,7 @@ export function Reports() {
                       <Icon name="file" size={28} />
                       <div className="empty__title">No matching attendance rows</div>
                       <div className="empty__body">
-                        Try selecting a wider date range or clearing the campus/programme filter.
+                        Try selecting a wider date range or clearing the location/programme filter.
                       </div>
                     </div>
                   </td>
@@ -710,7 +710,7 @@ export function Reports() {
                         {p.date && <div className="caption mono muted">{p.date}</div>}
                       </td>
                       <td className="caption muted">{p.programme || '—'}</td>
-                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td className="caption muted">{p.campus || 'Kampala Central Office'}</td>
                       <td>
                         <Badge status={st === 'half_day' ? 'late' : p.status}>
                           {st === 'half_day' ? 'Half-day' : undefined}

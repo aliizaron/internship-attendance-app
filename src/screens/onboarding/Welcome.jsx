@@ -98,7 +98,11 @@ export function Welcome() {
           </div>
 
           <div className="card card--flat" style={{ background: 'var(--paper)' }}>
-            <div className="eyebrow mb-8">{t('onboarding.campusWindow')}</div>
+            <div className="eyebrow mb-8">
+              {t('onboarding.locationWindow') !== 'onboarding.locationWindow'
+                ? t('onboarding.locationWindow')
+                : 'Project Location window'}
+            </div>
             <p className="body mono-sm">
               {t('onboarding.campusWindowDetail', {
                 open,

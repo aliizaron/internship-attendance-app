@@ -167,7 +167,7 @@ export function AdminDashboard() {
           name: p.name,
           email: `${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@example.com`,
           role: 'internee',
-          campus: p.campus || 'Kampala Central',
+          campus: p.campus || 'Kampala Central Office',
           programme: p.programme,
           status: 'active',
           device: p.flag === 'device' ? 'Pending handset' : 'Pixel 7a',
@@ -239,7 +239,7 @@ export function AdminDashboard() {
       <PageHead
         eyebrow="Admin & Auditor Console"
         title="IAS Governance Console"
-        meta="Multi-campus oversight, cohorts, RBAC, operating rules, tamper-evident audit, fraud review, and data retention."
+        meta="Multi-location oversight, project teams, RBAC, operating rules, tamper-evident audit, fraud review, and data retention."
         actions={
           <div className="row row-8">
             <Badge status={access.isAuditor ? 'excused' : 'manual'}>
@@ -266,8 +266,8 @@ export function AdminDashboard() {
         <div className="inline-note inline-note--warn mb-16" role="status">
           <Icon name="info" size={16} />
           <div>
-            <strong>Campus Admin Scope:</strong> {access.campusScope || 'Assigned Campus'} — managing your campus
-            users, cohorts, holidays, kiosk credentials, and flagged sign-ins.
+            <strong>Location Admin Scope:</strong> {access.campusScope || 'Assigned Project Location'} — managing your
+            project location users, project teams, holidays, kiosk credentials, and flagged sign-ins.
           </div>
         </div>
       )}

@@ -21,7 +21,7 @@ const NAV = [
   { to: '/supervisor/display', label: 'Display', icon: 'monitor', match: ['/supervisor/display'] },
 ]
 
-const CAMPUSES = ['All campuses', 'Kampala Central', 'Entebbe Innovation Hub', 'Jinja Field Campus']
+const CAMPUSES = ['All locations', 'Kampala Central Office', 'Entebbe Project Site', 'Jinja Regional Site']
 const STATUSES = ['All', 'Present', 'Late', 'Excused', 'Half-day', 'Absent']
 
 const MANUAL_REASONS = [
@@ -68,7 +68,7 @@ function BellIcon({ size = 18 }) {
 function roleLabel(role) {
   if (role === 'super_admin') return 'Super Admin'
   if (role === 'programme_admin') return 'Programme Admin'
-  if (role === 'campus_admin') return 'Campus Admin'
+  if (role === 'campus_admin') return 'Location Admin'
   if (role === 'auditor') return 'Auditor (Read-Only)'
   if (role === 'admin') return 'Admin'
   return 'Supervisor'
@@ -77,7 +77,7 @@ function roleLabel(role) {
 function deriveSessionState(store, displays, campusFilter) {
   const activeDisplay = displays.find(
     (d) =>
-      campusFilter === 'All campuses' ||
+      campusFilter === 'All locations' ||
       (d.name || d.campus || d.siteName || '').toLowerCase() === campusFilter.toLowerCase(),
   )
   const rawState =
@@ -106,12 +106,12 @@ function deriveSessionState(store, displays, campusFilter) {
 
 async function authenticatedExport({ type, format, campus, date, fallbackCsv }) {
   const params = new URLSearchParams({ type, format })
-  if (campus && campus !== 'All campuses') params.set('campus', campus)
+  if (campus && campus !== 'All locations') params.set('campus', campus)
   if (date) params.set('date', date)
 
   const url =
     typeof api?.getReportExportUrl === 'function'
-      ? api.getReportExportUrl({ type, format, campus: campus !== 'All campuses' ? campus : undefined, date })
+      ? api.getReportExportUrl({ type, format, campus: campus !== 'All locations' ? campus : undefined, date })
       : `/api/reports/export?${params.toString()}`
 
   const token = api?.getAuthToken ? api.getAuthToken() : ''
@@ -152,7 +152,7 @@ export function SupervisorShell({ children, queueCount, active }) {
     ...rawUser,
     name,
     initials: rawUser.initials || initialsFor(name),
-    campus: rawUser.campus || 'Kampala Central',
+    campus: rawUser.campus || 'Kampala Central Office',
     role,
   }
 
@@ -380,10 +380,10 @@ export function Roster() {
   const role = profile.role || store.role || 'supervisor'
   const isAuditor = role === 'auditor'
   const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
-  const lockedCampus = profile.campus || 'Kampala Central'
+  const lockedCampus = profile.campus || 'Kampala Central Office'
 
   const [query, setQuery] = useState('')
-  const [campusFilter, setCampusFilter] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
+  const [campusFilter, setCampusFilter] = useState(() => (isCampusLocked ? lockedCampus : 'All locations'))
   const [statusFilter, setStatusFilter] = useState('All')
   const [scope, setScope] = useState('expected') // 'expected' | 'all'
   const [resolution, setResolution] = useState(null)
@@ -465,7 +465,7 @@ export function Roster() {
   const campusRoster = useMemo(
     () =>
       roster.filter(
-        (p) => effectiveCampus === 'All campuses' || (p.campus || 'Kampala Central') === effectiveCampus,
+        (p) => effectiveCampus === 'All locations' || (p.campus || 'Kampala Central Office') === effectiveCampus,
       ),
     [roster, effectiveCampus],
   )
@@ -483,7 +483,7 @@ export function Roster() {
   const campusQueue = useMemo(
     () =>
       queue.filter(
-        (q) => effectiveCampus === 'All campuses' || (q.campus || 'Kampala Central') === effectiveCampus,
+        (q) => effectiveCampus === 'All locations' || (q.campus || 'Kampala Central Office') === effectiveCampus,
       ),
     [queue, effectiveCampus],
   )
@@ -492,7 +492,7 @@ export function Roster() {
     return (displays || []).filter((d) => {
       const isOff = d.online === false || String(d.status || d.display || '').toLowerCase() === 'offline'
       if (!isOff) return false
-      if (effectiveCampus === 'All campuses') return true
+      if (effectiveCampus === 'All locations') return true
       const dCampus = (d.name || d.campus || d.siteName || d.site || '').toLowerCase()
       return dCampus === effectiveCampus.toLowerCase() || dCampus === effectiveCampus.toLowerCase().replace(/\s+/g, '-')
     })
@@ -534,11 +534,11 @@ export function Roster() {
   }, [scopedRoster, statusFilter, query])
 
   const hasFilters =
-    query !== '' || (!isCampusLocked && effectiveCampus !== 'All campuses') || statusFilter !== 'All' || scope !== 'expected'
+    query !== '' || (!isCampusLocked && effectiveCampus !== 'All locations') || statusFilter !== 'All' || scope !== 'expected'
 
   const clearFilters = () => {
     setQuery('')
-    if (!isCampusLocked) setCampusFilter('All campuses')
+    if (!isCampusLocked) setCampusFilter('All locations')
     setStatusFilter('All')
     setScope('expected')
   }
@@ -554,7 +554,7 @@ export function Roster() {
       const csv = toCsv(rows, [
         { label: 'Name', value: (r) => r.name },
         { label: 'Programme', value: (r) => r.programme },
-        { label: 'Campus', value: (r) => r.campus || 'Kampala Central' },
+        { label: 'Project Location', value: (r) => r.campus || 'Kampala Central Office' },
         { label: 'Status', value: (r) => r.status },
         { label: 'In', value: (r) => r.in },
         { label: 'Out', value: (r) => r.out },
@@ -591,8 +591,8 @@ export function Roster() {
     if (isAuditor || sessionBusy) return
     setSessionBusy(true)
     try {
-      const site = effectiveCampus !== 'All campuses' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
-      const body = { campus: effectiveCampus !== 'All campuses' ? effectiveCampus : undefined, site, date: iso(now) }
+      const site = effectiveCampus !== 'All locations' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
+      const body = { campus: effectiveCampus !== 'All locations' ? effectiveCampus : undefined, site, date: iso(now) }
       if (store.runRollup) await store.runRollup(body)
       else if (api?.rollupTodaySession) await api.rollupTodaySession(site)
       else if (api?.runRollup) await api.runRollup(body)
@@ -615,9 +615,9 @@ export function Roster() {
     setSessionBusy(true)
     setCancelError('')
     try {
-      const site = effectiveCampus !== 'All campuses' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
+      const site = effectiveCampus !== 'All locations' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
       const body = {
-        campus: effectiveCampus !== 'All campuses' ? effectiveCampus : undefined,
+        campus: effectiveCampus !== 'All locations' ? effectiveCampus : undefined,
         site,
         date: iso(now),
         reason: cancelReason.trim(),
@@ -641,7 +641,7 @@ export function Roster() {
     setDigestOpen(true)
     setDigestLoading(true)
     try {
-      const params = { campus: effectiveCampus !== 'All campuses' ? effectiveCampus : undefined, date: iso(now) }
+      const params = { campus: effectiveCampus !== 'All locations' ? effectiveCampus : undefined, date: iso(now) }
       let data = null
       if (api?.getDailyDigest) data = await api.getDailyDigest(params)
       else if (api?.request) {
@@ -660,8 +660,8 @@ export function Roster() {
     if (isAuditor || sessionBusy) return
     setSessionBusy(true)
     try {
-      const site = effectiveCampus !== 'All campuses' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
-      const body = { campus: effectiveCampus !== 'All campuses' ? effectiveCampus : undefined, site, date: iso(now) }
+      const site = effectiveCampus !== 'All locations' ? effectiveCampus.toLowerCase().replace(/\s+/g, '-') : undefined
+      const body = { campus: effectiveCampus !== 'All locations' ? effectiveCampus : undefined, site, date: iso(now) }
       if (api?.sendDailyDigest) await api.sendDailyDigest(body)
       else if (api?.triggerDailyDigest) await api.triggerDailyDigest(body)
       else await api.request('/api/notifications/digest', { method: 'POST', body })
@@ -685,7 +685,7 @@ export function Roster() {
       campusRoster[0] ||
       null
     if (!fallbackPerson) {
-      store.showToast('No internees available on this campus')
+      store.showToast('No members available at this location')
       return
     }
     setManualTarget(fallbackPerson)
@@ -735,7 +735,7 @@ export function Roster() {
       <PageHead
         eyebrow="Live"
         title="Roster"
-        meta={`${longDate(now)} · ${counts.expected} expected today${effectiveCampus !== 'All campuses' ? ` · ${effectiveCampus}` : ''}`}
+        meta={`${longDate(now)} · ${counts.expected} expected today${effectiveCampus !== 'All locations' ? ` · ${effectiveCampus}` : ''}`}
         actions={
           <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             <Button variant="secondary" onClick={() => exportDaily('csv')}>
@@ -761,7 +761,7 @@ export function Roster() {
             <span>
               <strong>Display offline:</strong>{' '}
               {offlineDisplays.map((d) => d.name || d.campus || d.site).join(', ')}{' '}
-              {offlineDisplays.length === 1 ? 'is' : 'are'} currently offline (§6.5). QR scans are disabled; use manual sign-in if internees are on site.
+              {offlineDisplays.length === 1 ? 'is' : 'are'} currently offline (§6.5). QR scans are disabled; use manual sign-in if members are on site.
             </span>
           </div>
           <div className="row row-8">
@@ -792,7 +792,7 @@ export function Roster() {
               <span className="eyebrow">Session</span>
               <Badge status={sessionMeta.tone}>{sessionMeta.label}</Badge>
               <span className="caption muted">
-                {effectiveCampus === 'All campuses' ? 'All campuses' : effectiveCampus}
+                {effectiveCampus === 'All locations' ? 'All locations' : effectiveCampus}
               </span>
             </div>
             <div className="row row-8" style={{ flexWrap: 'wrap' }}>
@@ -859,7 +859,7 @@ export function Roster() {
                   className={scope === 'all' ? 'is-active' : ''}
                   onClick={() => setScope('all')}
                 >
-                  All campus internees
+                  All location members
                 </button>
               </div>
               <label className="search" style={{ width: 220, height: 40 }}>
@@ -873,10 +873,10 @@ export function Roster() {
               </label>
               <select
                 className="select"
-                aria-label="Filter by campus"
+                aria-label="Filter by location"
                 value={effectiveCampus}
                 disabled={isCampusLocked}
-                title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by campus'}
+                title={isCampusLocked ? `Locked to ${lockedCampus}` : 'Filter by location'}
                 onChange={(e) => setCampusFilter(e.target.value)}
                 style={{ width: 165, height: 40 }}
               >
@@ -937,7 +937,7 @@ export function Roster() {
                           {query ? `No one matches “${query}”` : 'No matching records'}
                         </div>
                         <div className="empty__body">
-                          Try adjusting your campus, scope, or status filter, or clear the search.
+                          Try adjusting your location, scope, or status filter, or clear the search.
                         </div>
                       </div>
                     </td>
@@ -1094,7 +1094,7 @@ export function Roster() {
             ) : (
               <>
                 <div className="body">Not exported yet</div>
-                <div className="caption muted">CSV or watermarked PDF · current campus/filters</div>
+                <div className="caption muted">CSV or watermarked PDF · current location/filters</div>
               </>
             )}
           </div>
@@ -1128,7 +1128,7 @@ export function Roster() {
           }
         >
           <div className="stack stack-16">
-            <Field label="Internee" id="quick-manual-person">
+            <Field label="Member" id="quick-manual-person">
               <select
                 id="quick-manual-person"
                 className="select"
@@ -1140,7 +1140,7 @@ export function Roster() {
               >
                 {campusRoster.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.programme || p.campus || 'Internee'})
+                    {p.name} ({p.programme || p.campus || 'Member'})
                   </option>
                 ))}
               </select>
@@ -1243,7 +1243,7 @@ export function Roster() {
             <div className="inline-note inline-note--warn">
               <Icon name="alert" size={16} />
               <span>
-                Cancelling the session locks QR check-ins for {effectiveCampus === 'All campuses' ? 'all campuses' : effectiveCampus} today and logs an immutable audit entry.
+                Cancelling the session locks QR check-ins for {effectiveCampus === 'All locations' ? 'all locations' : effectiveCampus} today and logs an immutable audit entry.
               </span>
             </div>
             <Field label="Cancellation reason (required)" id="cancel-session-reason" error={cancelError}>
@@ -1252,7 +1252,7 @@ export function Roster() {
                 className="textarea"
                 maxLength={240}
                 value={cancelReason}
-                placeholder="e.g. Public holiday, power outage, or campus closure"
+                placeholder="e.g. Public holiday, power outage, or location closure"
                 onChange={(e) => {
                   setCancelReason(e.target.value)
                   setCancelError('')
@@ -1288,7 +1288,7 @@ export function Roster() {
                 <div className="context-block">
                   <div className="row between">
                     <span className="strong">
-                      {digestData?.campus || (effectiveCampus === 'All campuses' ? 'All campuses' : effectiveCampus)}
+                      {digestData?.campus || (effectiveCampus === 'All locations' ? 'All locations' : effectiveCampus)}
                     </span>
                     <span className="mono-sm muted">{digestData?.date || iso(now)}</span>
                   </div>

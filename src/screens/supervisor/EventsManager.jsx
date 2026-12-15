@@ -428,8 +428,8 @@ function normalizeEvent(ev) {
     id: String(ev.id ?? ev.eventId ?? ev._id ?? ''),
     title: ev.title || ev.name || 'Untitled Event',
     type,
-    campus: ev.campus || 'Kampala Central',
-    venue: ev.venue || ev.location || ev.campus || 'Kampala Central',
+    campus: ev.campus || 'Kampala Central Office',
+    venue: ev.venue || ev.location || ev.campus || 'Kampala Central Office',
     approvalStatus,
     rejectionReason,
     approvedBy: ev.approvedBy || ev.approved_by || null,
@@ -997,10 +997,10 @@ function parseBulkAttendeesText(rawText, defaultTrack, customFields = []) {
   return rows
 }
 
-function createInitialForm(defaultVenue = 'Kampala Central') {
+function createInitialForm(defaultVenue = 'Kampala Central Office') {
   const today = todayIso()
   const resolvedVenue =
-    typeof defaultVenue === 'string' && defaultVenue.trim() ? defaultVenue.trim() : 'Kampala Central'
+    typeof defaultVenue === 'string' && defaultVenue.trim() ? defaultVenue.trim() : 'Kampala Central Office'
   return {
     title: '',
     code: '',
@@ -1304,7 +1304,7 @@ export function EventsManager() {
   const { queue = [] } = store
   const profile = store.profile || store.user || {}
   const role = profile.role || store.role || 'supervisor'
-  const defaultCampus = profile.campus || 'Kampala Central'
+  const defaultCampus = profile.campus || 'Kampala Central Office'
   const isGlobalAuditor = role === 'auditor'
 
   const [events, setEvents] = useState([])
@@ -3750,7 +3750,7 @@ export function EventsManager() {
                   <input
                     id="ev-venue"
                     className="input"
-                    placeholder="e.g. Main Auditorium, Kampala Central"
+                    placeholder="e.g. Main Auditorium, Kampala Central Office"
                     value={createForm.venue}
                     onChange={(e) => setCreateForm((f) => ({ ...f, venue: e.target.value }))}
                     required

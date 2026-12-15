@@ -350,7 +350,7 @@ export function Home() {
       derived.push({
         id: `notif-holiday-${todayISO}`,
         title: todayHoliday.name || 'Holiday notice',
-        body: todayHoliday.reason || 'Campus session cancelled for today.',
+        body: todayHoliday.reason || 'Project Location session cancelled for today.',
         time: 'Today',
         unread: true,
       })
@@ -647,7 +647,7 @@ export function Home() {
           {today.status === 'none' && !isScheduledToday && (
             <>
               <div className="status-card__headline">
-                {sessionCancelled ? 'Campus closed today' : 'Not scheduled today'}
+                {sessionCancelled ? 'Project Location closed today' : 'Not scheduled today'}
               </div>
               <div className="window-line">
                 {sessionCancelled
@@ -688,7 +688,7 @@ export function Home() {
             <>
               <div className="status-card__headline">
                 {sessionCancelled
-                  ? 'Campus closed today'
+                  ? 'Project Location closed today'
                   : canCheckIn
                     ? 'Not checked in yet'
                     : nowMin < minutesOf(win.open)
@@ -823,7 +823,7 @@ export function Home() {
           </div>
 
           <div className="row between" style={{ marginBottom: 6 }}>
-            <span className="caption muted">Internship hours progress</span>
+            <span className="caption muted">Activity hours progress</span>
             <span className="caption mono strong ink">
               {formatHoursShort(insights.totalHoursWorked)} / {formatHoursShort(insights.requiredHours)} hrs
             </span>
@@ -833,7 +833,7 @@ export function Home() {
             aria-valuenow={insights.pct}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-label="Internship hours progress"
+            aria-label="Activity hours progress"
             style={{
               height: 8,
               borderRadius: 999,
@@ -948,7 +948,7 @@ export function Home() {
               </span>
               <Icon name="chevronRight" size={16} className="muted" />
             </div>
-            <div className="body strong ink">Daily Logbook</div>
+            <div className="body strong ink">Daily Activity Logbook</div>
             <div className="caption muted">Tasks &amp; sign-off</div>
           </button>
 

@@ -1005,7 +1005,7 @@ export function buildSeedEvents() {
       title: "Kampala Civic Tech Hackathon",
       type: "hackathon",
       durationType: "multi_day",
-      venue: "Kampala Central · Main Innovation Hall",
+      venue: "Kampala Central Office · Main Innovation Hall",
       date: hackStart,
       startDate: hackStart,
       endDate: hackEnd,
@@ -1136,7 +1136,7 @@ export function buildSeedEvents() {
       title: "Cloud Architecture Clinic",
       type: "workshop",
       durationType: "short",
-      venue: "Entebbe Innovation Hub · Studio Lab B",
+      venue: "Entebbe Project Site · Studio Lab B",
       date: today,
       startDate: today,
       endDate: today,
@@ -1170,7 +1170,7 @@ export function buildSeedEvents() {
           label: "Role",
           type: "select",
           required: true,
-          options: ["Engineer", "Designer", "Product Manager", "Analyst", "Student"],
+          options: ["Engineer", "Designer", "Product Manager", "Analyst", "Participant"],
         },
         {
           key: "experienceLevel",
@@ -1242,7 +1242,7 @@ export function buildSeedEvents() {
       title: "East Africa Leadership Fellowship",
       type: "occasion",
       durationType: "multi_month",
-      venue: "Kampala Central · Executive Auditorium",
+      venue: "Kampala Central Office · Executive Auditorium",
       date: fellowStart,
       startDate: fellowStart,
       endDate: fellowEnd,
@@ -1359,7 +1359,7 @@ export function buildSeedEvents() {
       title: "Jinja Digital Skills Summit",
       type: "conference",
       durationType: "single_day",
-      venue: "Jinja Field Campus · Nile Conference Hall",
+      venue: "Jinja Regional Site · Nile Conference Hall",
       date: summitDate,
       startDate: summitDate,
       endDate: summitDate,
@@ -1372,7 +1372,7 @@ export function buildSeedEvents() {
       allowWalkIns: true,
       tracks: ["Participant", "Speaker", "VIP", "Staff"],
       description:
-        "Full-day regional digital skills and youth employability summit at Jinja Field Campus — awaiting Admin permission to start.",
+        "Full-day regional digital skills and youth employability summit at Jinja Regional Site — awaiting Admin permission to start.",
       approvalStatus: "pending_approval",
       approvedBy: null,
       approvedAt: null,
@@ -1391,7 +1391,7 @@ export function buildSeedEvents() {
       customFields: [
         {
           key: "organization",
-          label: "Organization / Campus",
+          label: "Organization / Project Location",
           type: "text",
           required: false,
         },
@@ -1638,8 +1638,8 @@ function generateEventCertificatePdf({ event, attendee }) {
     doc.rect(24, 24, w - 48, h - 48).lineWidth(2.5).strokeColor('#0B3B45').stroke()
     doc.rect(32, 32, w - 64, h - 64).lineWidth(0.8).strokeColor('#B8860B').stroke()
 
-    doc.fillColor('#0B3B45').font('Helvetica-Bold').fontSize(12).text('UNIVERSAL ATTENDANCE & EVENTS SYSTEM', 0, 66, { align: 'center' })
-    doc.fillColor('#0B1F26').font('Helvetica-Bold').fontSize(30).text('Certificate of Attendance', 0, 96, { align: 'center' })
+    doc.fillColor('#0B3B45').font('Helvetica-Bold').fontSize(12).text('UNIVERSAL ATTENDANCE & PROJECT PLATFORM', 0, 66, { align: 'center' })
+    doc.fillColor('#0B1F26').font('Helvetica-Bold').fontSize(30).text('Certificate of Attendance & Completion', 0, 96, { align: 'center' })
 
     doc.fillColor('#4A606A').font('Helvetica').fontSize(13).text('This certifies that', 0, 152, { align: 'center' })
     doc.fillColor('#0B1F26').font('Helvetica-Bold').fontSize(26).text(attView.name || attView.email, 0, 178, { align: 'center' })
@@ -1681,7 +1681,7 @@ function generateEventCertificatePdf({ event, attendee }) {
     )
 
     doc.fillColor('#6C828C').font('Helvetica').fontSize(10).text(
-      `Issued ${todayIsoDate()} • Verified by IAS Universal Attendance Platform`,
+      `Issued ${todayIsoDate()} • Verified by Universal Attendance & Project Platform`,
       0,
       h - 72,
       { align: 'center' },
