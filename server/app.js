@@ -5130,15 +5130,25 @@ export function createApp() {
       if (!VALID_ROLES.includes(role)) {
         return res.status(400).json({ error: `Role must be one of: ${VALID_ROLES.join(', ')}` })
       }
-      const ADMIN_PROTECTED_ROLES = new Set(['super_admin', 'programme_admin', 'admin', 'campus_admin'])
-      if (ADMIN_PROTECTED_ROLES.has(role) && !isSuperAdminRole(req.user.role)) {
-        return res.status(403).json({ error: 'Only a Super Admin can grant or modify Admin roles.' })
-      }
-      if (
-        isCampusScopedRole(req.user.role) &&
-        ['programme_admin', 'super_admin', 'auditor'].includes(normalizeRole(role))
-      ) {
-        return res.status(403).json({ error: 'Campus Admins cannot create Programme Admin or Auditor accounts.' })
+      const normalizedRole = normalizeRole(role)
+      if (isSuperAdminRole(req.user.role)) {
+        if (!['programme_admin', 'super_admin'].includes(normalizedRole)) {
+          return res.status(403).json({
+            error:
+              'Super Admin creates Programme Admins (or a 2nd Super Admin). Programme Admins create Supervisors, Auditors, and Attendees.',
+          })
+        }
+      } else {
+        if (['super_admin', 'programme_admin', 'admin', 'campus_admin'].includes(normalizedRole)) {
+          return res.status(403).json({
+            error: 'Only a Super Admin can create or grant Admin roles.',
+          })
+        }
+        if (!['supervisor', 'auditor', 'internee'].includes(normalizedRole)) {
+          return res.status(403).json({
+            error: 'Programme Admin can only create Supervisor, Auditor, and Attendee accounts.',
+          })
+        }
       }
 
       const normalized = normalizeEmail(email)
@@ -5260,21 +5270,34 @@ export function createApp() {
         const scopeErr = assertTargetCampusAccess(db, req, user.campusId)
         if (scopeErr) return scopeErr
 
-        const ADMIN_PROTECTED_ROLES = new Set(['super_admin', 'programme_admin', 'admin', 'campus_admin'])
-        if (
-          role !== undefined &&
-          role !== user.role &&
-          (ADMIN_PROTECTED_ROLES.has(role) || ADMIN_PROTECTED_ROLES.has(user.role)) &&
-          !isSuperAdminRole(req.user.role)
-        ) {
-          return { errorStatus: 403, error: 'Only a Super Admin can grant or modify Admin roles.' }
-        }
-        if (
-          role !== undefined &&
-          isCampusScopedRole(req.user.role) &&
-          ['programme_admin', 'super_admin', 'auditor'].includes(normalizeRole(role))
-        ) {
-          return { errorStatus: 403, error: 'Campus Admins cannot assign Programme Admin or Auditor roles.' }
+        const targetNormRole = normalizeRole(user.role)
+        const nextNormRole = role !== undefined ? normalizeRole(role) : targetNormRole
+
+        if (isSuperAdminRole(req.user.role)) {
+          const isManagedBySuper = ['programme_admin', 'super_admin'].includes(targetNormRole)
+          const nextAllowedForSuper = ['programme_admin', 'super_admin'].includes(nextNormRole)
+          if (!isManagedBySuper || !nextAllowedForSuper) {
+            return {
+              errorStatus: 403,
+              error:
+                'Super Admin manages Programme Admins (and Super Admins). Programme Admins manage Supervisors, Auditors, and Attendees.',
+            }
+          }
+        } else {
+          const isProtectedTarget = ['super_admin', 'programme_admin', 'campus_admin'].includes(targetNormRole)
+          const isProtectedNext = ['super_admin', 'programme_admin', 'campus_admin'].includes(nextNormRole)
+          if (isProtectedTarget || isProtectedNext) {
+            return {
+              errorStatus: 403,
+              error: 'Programme Admin has authority only over Supervisors, Auditors, and Attendees.',
+            }
+          }
+          if (!['supervisor', 'auditor', 'internee'].includes(nextNormRole)) {
+            return {
+              errorStatus: 403,
+              error: 'Programme Admin can only assign Supervisor, Auditor, or Attendee roles.',
+            }
+          }
         }
 
         if (

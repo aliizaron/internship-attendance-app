@@ -41,7 +41,15 @@ function accountStatusMeta(status) {
 
 export function TabUsers({ users, campuses, cohorts, access, store, onReload, settings: settingsProp }) {
   const { isAuditor, isCampusAdmin, isSuperAdmin, canWrite, campusScope } = access
-  const assignableRoles = isSuperAdmin ? ALL_ROLES : NON_ADMIN_ROLES
+  const SUPER_ADMIN_ASSIGNABLE = ['programme_admin', 'super_admin']
+  const PROGRAMME_ADMIN_ASSIGNABLE = ['supervisor', 'auditor', 'internee']
+  const assignableRoles = isSuperAdmin ? SUPER_ADMIN_ASSIGNABLE : PROGRAMME_ADMIN_ASSIGNABLE
+  const canManageUser = (u) => {
+    if (isAuditor || !canWrite) return false
+    const r = u?.role === 'admin' ? 'programme_admin' : u?.role || 'internee'
+    if (isSuperAdmin) return ['programme_admin', 'super_admin'].includes(r)
+    return ['supervisor', 'auditor', 'internee'].includes(r)
+  }
   const superAdminCount = useMemo(
     () => (Array.isArray(users) ? users.filter((u) => u.role === 'super_admin').length : 0),
     [users],
@@ -153,7 +161,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
       email: '',
       phone: '',
       studentRef: '',
-      role: 'internee',
+      role: isSuperAdmin ? 'programme_admin' : 'internee',
       campus: campusScope || campusNames[0] || 'Kampala Central',
       programme: PROGRAMMES[0],
       cohortId: cohorts[0]?.id || '',
@@ -267,18 +275,19 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
         <div className="inline-note inline-note--info" data-testid="admin-promotion-banner">
           <Icon name="zap" size={16} />
           <div>
-            <strong>Admin Promotion</strong> — Super Admin authority active (Super Admins:{' '}
-            <strong>{superAdminCount} / 2</strong>). You can promote users to Campus Admin,
-            Programme Admin, or a second Super Admin (maximum 2).
+            <strong>Super Admin Authority</strong> (Super Admins: <strong>{superAdminCount} / 2</strong>) — You create
+            and oversee <strong>Programme Admins</strong> (and up to 2 Super Admins). Programme Admins create and
+            manage Supervisors, Auditors, and Attendees.
           </div>
         </div>
       ) : (
         canWrite && (
-          <div className="inline-note inline-note--warn" data-testid="admin-promotion-locked">
-            <Icon name="lock" size={16} />
+          <div className="inline-note inline-note--info" data-testid="admin-promotion-locked">
+            <Icon name="users" size={16} />
             <div>
-              <strong>Admin Promotion Restricted</strong> — Only Super Admins can assign admin roles. You can assign
-              Internee, Supervisor, Auditor, or Kiosk roles.
+              <strong>Programme Admin Authority</strong> — You create and manage{' '}
+              <strong>Supervisors</strong>, <strong>Auditors</strong>, and <strong>Attendees / Internees</strong>.
+              Admin roles are managed by the Super Admin.
             </div>
           </div>
         )
@@ -402,23 +411,23 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                       </div>
                     </td>
                     <td>
-                      {isAuditor || (!isSuperAdmin && ADMIN_ROLES.includes(displayRole)) ? (
+                      {!canManageUser(u) ? (
                         <div className="row row-8" style={{ alignItems: 'center' }}>
                           <Badge status={ADMIN_ROLES.includes(displayRole) ? 'present' : 'manual'}>
                             {ROLE_LABELS[displayRole] || displayRole}
                           </Badge>
-                          {ADMIN_ROLES.includes(displayRole) && (
-                            <span className="caption muted">Admin</span>
-                          )}
+                          <span className="caption muted">
+                            {isSuperAdmin ? 'Managed by Programme Admin' : 'Super Admin authority'}
+                          </span>
                         </div>
                       ) : (
                         <div className="row row-8" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                           <select
                             className="select"
-                            value={assignableRoles.includes(displayRole) ? displayRole : 'internee'}
+                            value={assignableRoles.includes(displayRole) ? displayRole : assignableRoles[0]}
                             disabled={busy || !canWrite}
                             aria-label={`Role for ${u.name}`}
-                            style={{ height: 34, minWidth: 155, padding: '0 32px 0 10px', fontSize: 13 }}
+                            style={{ height: 34, minWidth: 165, padding: '0 32px 0 10px', fontSize: 13 }}
                             onChange={(e) =>
                               patchUser(
                                 u.id,
@@ -440,26 +449,6 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                               </option>
                             ))}
                           </select>
-                          {isSuperAdmin && ADMIN_ROLES.includes(displayRole) && (
-                            <Badge status="present">Admin Promotion</Badge>
-                          )}
-                          {isSuperAdmin && !ADMIN_ROLES.includes(displayRole) && (
-                            <button
-                              type="button"
-                              className="text-btn"
-                              disabled={busy}
-                              title="Promote user to Campus Admin"
-                              onClick={() =>
-                                patchUser(
-                                  u.id,
-                                  { role: 'campus_admin' },
-                                  `Promoted ${u.name} to Campus Admin`,
-                                )
-                              }
-                            >
-                              Make Admin
-                            </button>
-                          )}
                         </div>
                       )}
                     </td>
@@ -486,6 +475,9 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                     </td>
                     {!isAuditor && (
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {!canManageUser(u) ? (
+                          <span className="caption dim">—</span>
+                        ) : (
                         <div className="row row-8" style={{ justifyContent: 'flex-end' }}>
                           <button className="text-btn" disabled={busy} onClick={() => openEdit(u)}>
                             Edit
@@ -535,6 +527,7 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                             </button>
                           )}
                         </div>
+                        )}
                       </td>
                     )}
                   </tr>
@@ -616,16 +609,19 @@ export function TabUsers({ users, campuses, cohorts, access, store, onReload, se
                 <Field
                   label="Role"
                   id="u-role"
-                  hint={!isSuperAdmin ? 'Only Super Admins can assign admin roles.' : undefined}
+                  hint={
+                    isSuperAdmin
+                      ? 'Super Admin creates Programme Admins (or a 2nd Super Admin, max 2).'
+                      : 'Programme Admin creates Supervisors, Auditors, and Attendees.'
+                  }
                 >
                   <select
                     id="u-role"
                     className="select"
-                    disabled={!isSuperAdmin && ADMIN_ROLES.includes(form.role)}
                     value={form.role}
                     onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
                   >
-                    {(!isSuperAdmin && ADMIN_ROLES.includes(form.role) ? ALL_ROLES : assignableRoles).map((r) => (
+                    {assignableRoles.map((r) => (
                       <option
                         key={r}
                         value={r}

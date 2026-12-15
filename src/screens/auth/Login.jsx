@@ -619,11 +619,11 @@ export function Login() {
                   lineHeight: '17px',
                 }}
               >
-                <strong>System Genesis:</strong> The <strong>first person to sign in</strong> (with
-                any working email or Google account) automatically becomes <strong>Super Admin</strong>,
-                and then creates Admins, Supervisors, and Attendees with their real emails in{' '}
-                <strong>D3 Users &amp; Devices</strong> (or enables self-registration). Up to{' '}
-                <strong>2 Super Admins</strong> can exist.
+                <strong>System Genesis &amp; Hierarchy:</strong> The <strong>first person to sign in</strong>{' '}
+                (with any working email or Google account) becomes <strong>Super Admin</strong> (max 2).
+                Super Admin creates &amp; oversees <strong>Programme Admins</strong>; Programme Admins
+                create &amp; oversee <strong>Supervisors</strong>, <strong>Auditors</strong>, and{' '}
+                <strong>Attendees</strong>.
               </div>
               <p className="caption muted" style={{ margin: 0, lineHeight: '17px' }}>
                 Each account opens only its own portal:
