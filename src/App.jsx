@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { StoreProvider, useStore } from './data/store.jsx'
 import { useRoute, navigate } from './router.jsx'
 import { Toast } from './components/ui.jsx'
@@ -8,12 +8,10 @@ import { Login, Verify } from './screens/auth/Login.jsx'
 import { Days } from './screens/onboarding/Days.jsx'
 import { Welcome } from './screens/onboarding/Welcome.jsx'
 import { Home } from './screens/Home.jsx'
-import { Scanner } from './screens/Scanner.jsx'
 import { Result } from './screens/Result.jsx'
 import { History } from './screens/History.jsx'
 import { Requests } from './screens/Requests.jsx'
 import { Profile } from './screens/Profile.jsx'
-import { Kiosk } from './screens/Kiosk.jsx'
 import { Roster } from './screens/supervisor/Roster.jsx'
 import { Exceptions } from './screens/supervisor/Exceptions.jsx'
 import { Reports } from './screens/supervisor/Reports.jsx'
@@ -21,15 +19,29 @@ import { DisplayHealth } from './screens/supervisor/DisplayHealth.jsx'
 import { Person } from './screens/supervisor/Person.jsx'
 import { AdminDashboard } from './screens/admin/AdminDashboard.jsx'
 
+const Scanner = lazy(() => import('./screens/Scanner.jsx').then((m) => ({ default: m.Scanner })))
+const Kiosk = lazy(() => import('./screens/Kiosk.jsx').then((m) => ({ default: m.Kiosk })))
+
 const PUBLIC = ['/login', '/verify', '/kiosk']
 
+function RouteFallback() {
+  return (
+    <div className="phone">
+      <div className="phone__body empty" style={{ paddingTop: 120 }}>
+        <div className="empty__title">Loading…</div>
+      </div>
+    </div>
+  )
+}
+
 function DemoBar() {
-  const { clock, setClock, resetAll, authed, switchRole } = useStore()
+  const { clock, setClock, resetAll, authed, profile, switchRole } = useStore()
   const rawPath = useRoute()
   const path = rawPath.split('?')[0]
 
   const isSupervisor = path.startsWith('/supervisor')
   const isAdmin = path.startsWith('/admin')
+  const isAuditor = isAdmin && profile?.role === 'auditor'
   const isKiosk = path.startsWith('/kiosk')
 
   async function jumpRole(role, target) {
@@ -59,10 +71,16 @@ function DemoBar() {
         Supervisor
       </button>
       <button
-        className={'demo-bar__link' + (isAdmin ? ' is-active' : '')}
-        onClick={() => jumpRole('admin', '/admin')}
+        className={'demo-bar__link' + (isAdmin && !isAuditor ? ' is-active' : '')}
+        onClick={() => jumpRole('programme_admin', '/admin')}
       >
         Admin
+      </button>
+      <button
+        className={'demo-bar__link' + (isAuditor ? ' is-active' : '')}
+        onClick={() => jumpRole('auditor', '/admin')}
+      >
+        Auditor
       </button>
       <button
         className={'demo-bar__link' + (isKiosk ? ' is-active' : '')}
@@ -111,7 +129,13 @@ function Screens() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [rawPath])
 
-  if (path === '/kiosk') return <Kiosk />
+  if (path === '/kiosk') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Kiosk />
+      </Suspense>
+    )
+  }
   if (path === '/login') return <Login />
   if (path === '/verify') return <Verify />
 
@@ -120,8 +144,20 @@ function Screens() {
   if (path === '/days') return <Days mode="onboarding" />
   if (path === '/welcome') return <Welcome />
   if (path === '/home' || path === '/') return <Home />
-  if (path === '/scan') return <Scanner mode="in" />
-  if (path === '/scan/out') return <Scanner mode="out" />
+  if (path === '/scan') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Scanner mode="in" />
+      </Suspense>
+    )
+  }
+  if (path === '/scan/out') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Scanner mode="out" />
+      </Suspense>
+    )
+  }
   if (path.startsWith('/result/')) return <Result kind={path.split('/')[2]} />
   if (path === '/history') return <History />
   if (path === '/schedule') return <Days mode="schedule" />

@@ -13,9 +13,74 @@ export function getDbPath() {
   return IS_VERCEL ? '/tmp/ias-db.json' : path.join(PROJECT_ROOT, 'data', 'ias-db.json')
 }
 
+export const VALID_ROLES = [
+  'internee',
+  'supervisor',
+  'campus_admin',
+  'programme_admin',
+  'admin',
+  'auditor',
+  'kiosk',
+]
+
 export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 export const VALID_SCHEDULE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-export const WINDOW = { open: '07:30', close: '09:30', checkout: '15:30', lateAfter: '08:15' }
+
+export const DEFAULT_SYSTEM_CONFIG = {
+  windowOpen: '07:30',
+  lateAfter: '08:15',
+  windowClose: '09:30',
+  checkoutOpen: '16:00',
+  sessionClose: '17:00',
+  halfDayMinutes: 240,
+  tokenLifetimeSec: 60,
+  graceSeconds: 15,
+  minCommittedDays: 2,
+  correctionWindowDays: 7,
+  kioskSilenceAlertMinutes: 5,
+  dailyDigestTime: '18:00',
+  middayPingEnabled: false,
+  crossMidnight: false,
+  attendanceRetentionDays: 365,
+  evidenceRetentionDays: 90,
+  privacyNoticeVersion: 'v1.0',
+  campusOverrides: {},
+}
+
+export const WINDOW = {
+  open: DEFAULT_SYSTEM_CONFIG.windowOpen,
+  close: DEFAULT_SYSTEM_CONFIG.windowClose,
+  checkout: DEFAULT_SYSTEM_CONFIG.checkoutOpen,
+  lateAfter: DEFAULT_SYSTEM_CONFIG.lateAfter,
+}
+
+export function normalizeRole(role) {
+  return role === 'admin' ? 'programme_admin' : role
+}
+
+export function isProgrammeAdminRole(role) {
+  return normalizeRole(role) === 'programme_admin'
+}
+
+export function isCampusScopedRole(role) {
+  const norm = normalizeRole(role)
+  return norm === 'supervisor' || norm === 'campus_admin'
+}
+
+export function getEffectiveConfig(db, campusSlug = null) {
+  const base = {
+    ...DEFAULT_SYSTEM_CONFIG,
+    ...(db?.systemConfig || {}),
+    campusOverrides: { ...(db?.systemConfig?.campusOverrides || {}) },
+  }
+  if (campusSlug && base.campusOverrides?.[campusSlug]) {
+    return {
+      ...base,
+      ...base.campusOverrides[campusSlug],
+    }
+  }
+  return base
+}
 
 export const dayIndex = (d) => (d.getDay() + 6) % 7
 export const pad2 = (n) => String(n).padStart(2, '0')
@@ -38,10 +103,11 @@ export function durationLabel(inTime, outTime) {
   return `${Math.floor(mins / 60)} h ${pad2(mins % 60)} m`
 }
 
-export function durationMinutes(inTime, outTime) {
+export function durationMinutes(inTime, outTime, crossMidnight = false) {
   const a = minutesOf(inTime)
   const b = minutesOf(outTime)
   if (a == null || b == null) return 0
+  if (b < a && crossMidnight) return 24 * 60 - a + b
   return Math.max(0, b - a)
 }
 
@@ -50,13 +116,15 @@ export function formatShortDate(d = new Date()) {
 }
 
 export function initialsOf(name) {
-  return String(name || 'U')
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0] || '')
-    .join('')
-    .toUpperCase()
-    .slice(0, 2) || 'U'
+  return (
+    String(name || 'U')
+      .trim()
+      .split(/\s+/)
+      .map((p) => p[0] || '')
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || 'U'
+  )
 }
 
 export function hashStr(str) {
@@ -66,6 +134,68 @@ export function hashStr(str) {
     h = Math.imul(h, 16777619)
   }
   return Math.abs(h)
+}
+
+export function daysBetweenISO(olderISO, newerISO) {
+  const a = new Date(`${olderISO}T00:00:00Z`)
+  const b = new Date(`${newerISO}T00:00:00Z`)
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0
+  return Math.floor((b.getTime() - a.getTime()) / 86400000)
+}
+
+export function resolveCampus(db, campusRef) {
+  if (!campusRef || !db?.campuses) return null
+  const needle = String(campusRef).trim().toLowerCase()
+  return (
+    db.campuses.find(
+      (c) =>
+        c.id?.toLowerCase() === needle ||
+        c.slug?.toLowerCase() === needle ||
+        c.name?.toLowerCase() === needle ||
+        c.code?.toLowerCase() === needle,
+    ) || null
+  )
+}
+
+export function isHolidayOnDate(db, dateISO, campusId = null) {
+  const holidays = db?.holidays || []
+  return (
+    holidays.find(
+      (h) =>
+        h.date === dateISO &&
+        (!h.campusId || h.campusId === 'all' || (campusId && h.campusId === campusId)),
+    ) || null
+  )
+}
+
+/**
+ * Resolve the committed schedule days active for a user on a given ISO date,
+ * consulting historical scheduleVersionsByUser where available.
+ */
+export function resolveScheduleForDate(db, user, dateISO) {
+  const fallback = Array.isArray(user?.days) && user.days.length > 0 ? user.days : ['Mon', 'Thu']
+  const versions = db?.scheduleVersionsByUser?.[user?.id]
+  if (!Array.isArray(versions) || versions.length === 0) return fallback
+
+  const approved = versions.filter(
+    (v) => v.status !== 'Selected' && v.status !== 'Rejected' && Array.isArray(v.days),
+  )
+  if (approved.length === 0) return fallback
+
+  const matching = approved
+    .filter((v) => !v.effectiveFrom || v.effectiveFrom <= dateISO)
+    .sort((a, b) => {
+      if ((a.effectiveFrom || '') !== (b.effectiveFrom || '')) {
+        return (a.effectiveFrom || '') > (b.effectiveFrom || '') ? -1 : 1
+      }
+      return (a.createdAt || '') > (b.createdAt || '') ? -1 : 1
+    })
+
+  if (matching.length > 0) return matching[0].days
+  const oldest = [...approved].sort((a, b) =>
+    (a.effectiveFrom || '') < (b.effectiveFrom || '') ? -1 : 1,
+  )[0]
+  return oldest?.days || fallback
 }
 
 function makeSeededDay(date, campus = 'Lagos Main', salt = '') {
@@ -149,6 +279,334 @@ const ROSTER_PEOPLE = [
 const FLAGS = ['', '', '', 'late-checkout', '', 'missing-checkout', '', '', '', 'device', '', '', '', '', '', '']
 const METHODS = ['QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'QR', 'Manual', 'QR', 'QR', 'QR']
 
+const GENESIS_HASH = '0'.repeat(64)
+
+export function computeAuditHash(prevHash, record) {
+  const canonical = JSON.stringify({
+    seq: record.seq,
+    at: record.at,
+    actorId: record.actorId,
+    actorEmail: record.actorEmail,
+    actorRole: record.actorRole,
+    action: record.action,
+    targetType: record.targetType || null,
+    targetId: record.targetId || null,
+    summary: record.summary,
+    reason: record.reason || null,
+    beforeState: record.beforeState ?? null,
+    afterState: record.afterState ?? null,
+    meta: record.meta ?? null,
+  })
+  return crypto.createHash('sha256').update(`${prevHash}|${canonical}`).digest('hex')
+}
+
+export function verifyAuditLogIntegrity(auditLogs = []) {
+  if (!Array.isArray(auditLogs) || auditLogs.length === 0) {
+    return { valid: true, total: 0, verifiedCount: 0, brokenAtSeq: null }
+  }
+  let expectedPrev = GENESIS_HASH
+  for (let i = 0; i < auditLogs.length; i++) {
+    const rec = auditLogs[i]
+    if (!rec.entryHash || rec.prevHash !== expectedPrev) {
+      return {
+        valid: false,
+        total: auditLogs.length,
+        verifiedCount: i,
+        brokenAtSeq: rec.seq ?? i + 1,
+      }
+    }
+    const recomputed = computeAuditHash(expectedPrev, rec)
+    if (recomputed !== rec.entryHash) {
+      return {
+        valid: false,
+        total: auditLogs.length,
+        verifiedCount: i,
+        brokenAtSeq: rec.seq ?? i + 1,
+      }
+    }
+    expectedPrev = rec.entryHash
+  }
+  return {
+    valid: true,
+    total: auditLogs.length,
+    verifiedCount: auditLogs.length,
+    brokenAtSeq: null,
+  }
+}
+
+const jsonSnapshot = (val) => (val === undefined || val === null ? null : JSON.parse(JSON.stringify(val)))
+
+export function appendAuditLog(db, entry) {
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = []
+  const last = db.auditLogs[db.auditLogs.length - 1]
+  const seq = (last?.seq || 0) + 1
+  const prevHash = last?.entryHash || GENESIS_HASH
+  const nowISO = new Date().toISOString()
+  const detailsText =
+    typeof entry.details === 'string' ? entry.details : entry.summary || entry.action
+  const rawMeta =
+    typeof entry.details === 'object' && entry.details !== null
+      ? entry.details
+      : entry.meta || null
+
+  const record = {
+    id: `aud-${seq}-${crypto.randomBytes(3).toString('hex')}`,
+    seq,
+    at: nowISO,
+    timestamp: nowISO,
+    type: String(entry.action || 'event').replace(/\./g, '_'),
+    category: entry.category || entry.action || 'Event',
+    actorId: entry.actorId || 'anonymous',
+    actorEmail: entry.actorEmail || 'unknown',
+    actor: entry.actorName || entry.actorEmail || 'System',
+    actorRole: entry.actorRole || 'unknown',
+    campusId: entry.campusId || null,
+    action: entry.action,
+    targetType: entry.targetType || null,
+    targetId: entry.targetId || null,
+    target: entry.target || entry.targetId || '—',
+    summary: entry.summary || entry.action,
+    details: detailsText,
+    reason: entry.reason || null,
+    beforeState: jsonSnapshot(entry.beforeState),
+    afterState: jsonSnapshot(entry.afterState),
+    meta: jsonSnapshot(rawMeta),
+    prevHash,
+    entryHash: '',
+  }
+  record.entryHash = computeAuditHash(prevHash, record)
+  db.auditLogs.push(record)
+  return record
+}
+
+export function addNotification(db, notif) {
+  if (!Array.isArray(db.notifications)) db.notifications = []
+  const record = {
+    id: `notif-${crypto.randomBytes(4).toString('hex')}`,
+    userId: notif.userId || null,
+    targetRoles: Array.isArray(notif.targetRoles) ? notif.targetRoles : null,
+    campusId: notif.campusId || null,
+    type: notif.type || 'info',
+    title: notif.title || 'Notification',
+    body: notif.body || notif.message || '',
+    message: notif.message || notif.body || '',
+    to: notif.to || null,
+    read: false,
+    readAt: null,
+    createdAt: notif.createdAt || new Date().toISOString(),
+    meta: notif.meta || null,
+  }
+  db.notifications.unshift(record)
+  if (db.notifications.length > 200) db.notifications = db.notifications.slice(0, 200)
+  return record
+}
+
+export function computeSessionState(session, cfg, nowMin) {
+  if (session?.status === 'Cancelled') return 'Cancelled'
+  if (session?.status === 'Closed') return 'Closed'
+
+  const openMin = minutesOf(cfg.windowOpen) ?? 7 * 60 + 30
+  const lateAfterMin = minutesOf(cfg.lateAfter) ?? 8 * 60 + 15
+  const closeMin = minutesOf(cfg.windowClose) ?? 9 * 60 + 30
+  const checkoutMin = minutesOf(cfg.checkoutOpen) ?? 16 * 60
+  const sessionCloseMin = minutesOf(cfg.sessionClose) ?? 17 * 60
+
+  if (session?.manualOpen && ['Open', 'Late window', 'Check-out'].includes(session.manualState)) {
+    return session.manualState
+  }
+
+  if (nowMin >= sessionCloseMin) return 'Closed'
+  if (nowMin >= checkoutMin) return 'Check-out'
+  if (nowMin > lateAfterMin) return 'Late window'
+  if (nowMin >= openMin) return 'Open'
+  if (session?.manualOpen) return 'Open'
+  return 'Created'
+}
+
+export function getOrCreateSession(db, campusSlug, dateISO = isoDate(new Date()), now = new Date()) {
+  if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
+  const campus = resolveCampus(db, campusSlug) || db.campuses[0]
+  const slug = campus?.slug || campusSlug || 'lagos-main'
+  const key = `${slug}:${dateISO}`
+  const cfg = getEffectiveConfig(db, slug)
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+
+  let session = db.sessions[key]
+  if (!session) {
+    session = {
+      id: key,
+      site: slug,
+      campusId: slug,
+      campus: campus?.name || slug,
+      date: dateISO,
+      status: 'Created',
+      manualOpen: false,
+      manualState: null,
+      openedAt: null,
+      openedBy: null,
+      cancelledAt: null,
+      cancelledBy: null,
+      cancelledReason: null,
+      rolledUpAt: null,
+      rolledUpBy: null,
+      createdAt: now.toISOString(),
+    }
+    db.sessions[key] = session
+  }
+  const effectiveState = computeSessionState(session, cfg, nowMin)
+  return { ...session, state: effectiveState, effectiveState }
+}
+
+function buildStaffUsers(nowISO) {
+  return [
+    {
+      id: 'u-supervisor',
+      rosterId: null,
+      email: 'supervisor@ias.edu',
+      name: 'Chukwuma Nwankwo',
+      firstName: 'Chukwuma',
+      initials: 'CN',
+      role: 'supervisor',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Programme Operations',
+      phone: '+234 803 100 0101',
+      studentRef: null,
+      cohortId: null,
+      device: 'iPhone 15 · iOS 18',
+      deviceId: 'dev-iphone-15-cn',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-09-01',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      onboarded: true,
+      startedAt: '2025-09-01',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+    {
+      id: 'u-campus-admin',
+      rosterId: null,
+      email: 'campusadmin@ias.edu',
+      name: 'Adebayo Fashola',
+      firstName: 'Adebayo',
+      initials: 'AF',
+      role: 'campus_admin',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Campus Administration',
+      phone: '+234 803 100 0102',
+      studentRef: null,
+      cohortId: null,
+      device: 'MacBook Air · Chrome',
+      deviceId: 'dev-mba-af',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-09-01',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      onboarded: true,
+      startedAt: '2025-09-01',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+    {
+      id: 'u-admin',
+      rosterId: null,
+      email: 'admin@ias.edu',
+      name: 'Dr. Ngozi Okonkwo',
+      firstName: 'Ngozi',
+      initials: 'NO',
+      role: 'programme_admin',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Administration',
+      phone: '+234 803 100 0103',
+      studentRef: null,
+      cohortId: null,
+      device: 'MacBook Pro · Chrome',
+      deviceId: 'dev-mbp-no',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-01-15',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      onboarded: true,
+      startedAt: '2025-01-15',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+    {
+      id: 'u-auditor',
+      rosterId: null,
+      email: 'auditor@ias.edu',
+      name: 'Funke Akindele',
+      firstName: 'Funke',
+      initials: 'FA',
+      role: 'auditor',
+      campus: 'All campuses',
+      campusId: null,
+      programme: 'Risk & Compliance',
+      phone: '+234 803 100 0104',
+      studentRef: null,
+      cohortId: null,
+      device: 'ThinkPad · Firefox',
+      deviceId: 'dev-tp-fa',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-06-01',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      onboarded: true,
+      startedAt: '2025-06-01',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+    {
+      id: 'u-kiosk',
+      rosterId: null,
+      email: 'kiosk@ias.edu',
+      name: 'Lagos Main Kiosk',
+      firstName: 'Kiosk',
+      initials: 'LK',
+      role: 'kiosk',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      programme: 'Kiosk Terminal',
+      phone: null,
+      studentRef: null,
+      cohortId: null,
+      device: 'Lobby Display Terminal',
+      deviceId: 'dev-kiosk-lagos-main',
+      deviceApproved: true,
+      deviceApprovedAt: '2025-09-01',
+      deviceRemovalRequested: false,
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+      onboarded: true,
+      startedAt: '2025-09-01',
+      endedAt: null,
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: nowISO,
+      notificationPrefs: { muteReminders: false },
+      status: 'active',
+    },
+  ]
+}
+
 export function createSeedDatabase(now = new Date()) {
   const todayISO = isoDate(now)
   const nowISO = now.toISOString()
@@ -161,41 +619,91 @@ export function createSeedDatabase(now = new Date()) {
     {
       id: 'lagos-main',
       slug: 'lagos-main',
+      code: 'LAG',
       name: 'Lagos Main',
       entrance: 'Main entrance',
-      expected: 48,
-      present: 39,
-      late: 4,
-      absent: 3,
-      unaccounted: 2,
+      address: '14 Marina Crescent, Victoria Island, Lagos',
       display: 'online',
       timezone: 'Africa/Lagos',
+      minDaysPerWeek: 2,
+      crossMidnight: false,
+      status: 'active',
     },
     {
       id: 'abuja-annex',
       slug: 'abuja-annex',
+      code: 'ABJ',
       name: 'Abuja Annex',
       entrance: 'North lobby',
-      expected: 22,
-      present: 18,
-      late: 2,
-      absent: 1,
-      unaccounted: 1,
+      address: '22 Independence Ave, Central District, Abuja',
       display: 'online',
       timezone: 'Africa/Lagos',
+      minDaysPerWeek: 2,
+      crossMidnight: false,
+      status: 'active',
     },
     {
       id: 'ibadan-hub',
       slug: 'ibadan-hub',
+      code: 'IBD',
       name: 'Ibadan Hub',
       entrance: 'Innovation wing',
-      expected: 14,
-      present: 11,
-      late: 1,
-      absent: 2,
-      unaccounted: 0,
+      address: '8 Bodija Estate Road, Ibadan',
       display: 'offline',
       timezone: 'Africa/Lagos',
+      minDaysPerWeek: 2,
+      crossMidnight: false,
+      status: 'active',
+    },
+  ]
+
+  const cohorts = [
+    {
+      id: 'cohort-2026-q4',
+      name: '2026 Q4 National Cohort',
+      campusId: 'lagos-main',
+      campus: 'Lagos Main',
+      programme: 'All Programmes',
+      startDate: '2026-10-06',
+      endDate: '2027-03-31',
+      minCommittedDays: 2,
+      status: 'active',
+      createdAt: '2026-10-01T08:00:00.000Z',
+    },
+    {
+      id: 'cohort-abuja-2026-q4',
+      name: '2026 Q4 Abuja Cohort',
+      campusId: 'abuja-annex',
+      campus: 'Abuja Annex',
+      programme: 'Operations & Analytics',
+      startDate: '2026-10-06',
+      endDate: '2027-03-31',
+      minCommittedDays: 2,
+      status: 'active',
+      createdAt: '2026-10-01T08:00:00.000Z',
+    },
+  ]
+
+  const holidays = [
+    {
+      id: 'hol-xmas-2026',
+      date: '2026-12-25',
+      name: 'Christmas Day',
+      campusId: 'all',
+      campus: 'All campuses',
+      type: 'public_holiday',
+      createdAt: '2026-10-01T08:00:00.000Z',
+      createdBy: 'admin@ias.edu',
+    },
+    {
+      id: 'hol-boxing-2026',
+      date: '2026-12-26',
+      name: 'Boxing Day',
+      campusId: 'all',
+      campus: 'All campuses',
+      type: 'public_holiday',
+      createdAt: '2026-10-01T08:00:00.000Z',
+      createdBy: 'admin@ias.edu',
     },
   ]
 
@@ -204,6 +712,7 @@ export function createSeedDatabase(now = new Date()) {
   const todayByUser = {}
   const recordsByUser = {}
   const scheduleVersionsByUser = {}
+  const checkEvents = []
 
   ROSTER_PEOPLE.forEach(([name, programme, statusIndex, campus, campusId, days, email], i) => {
     const personId = 'p' + i
@@ -220,8 +729,16 @@ export function createSeedDatabase(now = new Date()) {
         ? null
         : timeStr(16, 20 + (h % 30))
 
-    const deviceApproved = i !== 9 // Ibrahim Sule (p9) has pending new device approval
-    const deviceLabel = i === 9 ? 'Pixel 7a · Android 15 (new)' : isAdaeze ? 'Pixel 7a · Android 15' : 'Android / iOS Handset'
+    const deviceApproved = i !== 9
+    const deviceLabel =
+      i === 9
+        ? 'Pixel 7a · Android 15 (new)'
+        : isAdaeze
+          ? 'Pixel 7a · Android 15'
+          : 'Android / iOS Handset'
+    const phone = `+234 803 ${String(200 + i).padStart(3, '0')} ${String(1010 + i * 37).padStart(4, '0')}`
+    const studentRef = `IAS-2026-${String(i + 1).padStart(4, '0')}`
+    const cohortId = campusId === 'abuja-annex' ? 'cohort-abuja-2026-q4' : 'cohort-2026-q4'
 
     users.push({
       id: userId,
@@ -234,6 +751,9 @@ export function createSeedDatabase(now = new Date()) {
       campus,
       campusId,
       programme,
+      phone,
+      studentRef,
+      cohortId,
       device: deviceLabel,
       deviceId: isAdaeze ? 'dev-pixel-7a-ao' : `dev-${personId}`,
       deviceApproved,
@@ -242,6 +762,12 @@ export function createSeedDatabase(now = new Date()) {
       days: [...days],
       onboarded: isAdaeze ? false : true,
       startedAt: '2026-10-06',
+      endedAt: '2027-03-31',
+      emailVerified: true,
+      consentVersion: 'v1.0',
+      consentAcceptedAt: '2026-10-06T08:00:00.000Z',
+      notificationPrefs: { muteReminders: false },
+      pendingSchedule: null,
       status: 'active',
     })
 
@@ -252,6 +778,10 @@ export function createSeedDatabase(now = new Date()) {
       id: personId,
       userId,
       name,
+      email,
+      phone,
+      studentRef,
+      cohortId,
       programme,
       campus,
       campusId,
@@ -266,6 +796,7 @@ export function createSeedDatabase(now = new Date()) {
       device: deviceLabel,
       deviceApproved,
       startedAt: '2026-10-06',
+      endedAt: '2027-03-31',
     })
 
     todayByUser[userId] = isAdaeze
@@ -290,6 +821,28 @@ export function createSeedDatabase(now = new Date()) {
         campus,
         method: rosterMethod === 'Manual' ? 'Manual' : 'QR scan',
       })
+      checkEvents.push({
+        id: `ce-seed-${personId}-in`,
+        userId,
+        personId,
+        date: todayISO,
+        mode: 'in',
+        method: rosterMethod === 'Manual' ? 'Manual' : 'QR scan',
+        site: campusId,
+        campus,
+        deviceId: `dev-${personId}`,
+        snapshot_name: name,
+        snapshot_campus: campus,
+        snapshot_phone: phone,
+        clientTime: `${todayISO}T${inTime}:00.000Z`,
+        serverTime: `${todayISO}T${inTime}:04.000Z`,
+        atTime: inTime,
+        processingSeconds: 10 + (i % 7),
+        riskScore: i === 9 ? 40 : 0,
+        flags: i === 9 ? ['new_device'] : [],
+        outcome: 'check-in',
+        ip: '10.0.1.1',
+      })
     }
 
     scheduleVersionsByUser[userId] = isAdaeze
@@ -299,7 +852,7 @@ export function createSeedDatabase(now = new Date()) {
             days: ['Mon', 'Thu'],
             effectiveFrom: '2026-12-01',
             label: '1 Dec 2026',
-            status: 'Current',
+            status: 'Active',
             createdAt: '2026-11-28T10:00:00.000Z',
             createdBy: email,
           },
@@ -319,58 +872,14 @@ export function createSeedDatabase(now = new Date()) {
             days: [...days],
             effectiveFrom: '2026-10-06',
             label: '6 Oct 2026',
-            status: 'Current',
+            status: 'Active',
             createdAt: '2026-10-06T08:00:00.000Z',
             createdBy: email,
           },
         ]
   })
 
-  // Staff accounts: Supervisor & Admin
-  users.push(
-    {
-      id: 'u-supervisor',
-      rosterId: null,
-      email: 'supervisor@ias.edu',
-      name: 'Chukwuma Nwankwo',
-      firstName: 'Chukwuma',
-      initials: 'CN',
-      role: 'supervisor',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
-      programme: 'Programme Operations',
-      device: 'iPhone 15 · iOS 18',
-      deviceId: 'dev-iphone-15-cn',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-09-01',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-09-01',
-      status: 'active',
-    },
-    {
-      id: 'u-admin',
-      rosterId: null,
-      email: 'admin@ias.edu',
-      name: 'Dr. Ngozi Okonkwo',
-      firstName: 'Ngozi',
-      initials: 'NO',
-      role: 'admin',
-      campus: 'Lagos Main',
-      campusId: 'lagos-main',
-      programme: 'Administration',
-      device: 'MacBook Pro · Chrome',
-      deviceId: 'dev-mbp-no',
-      deviceApproved: true,
-      deviceApprovedAt: '2025-01-15',
-      deviceRemovalRequested: false,
-      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      onboarded: true,
-      startedAt: '2025-01-15',
-      status: 'active',
-    },
-  )
+  users.push(...buildStaffUsers(nowISO))
 
   const requests = [
     {
@@ -380,6 +889,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Adaeze Okafor',
       initials: 'AO',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       type: 'Correction',
       date: 'Mon 7 Dec',
       isoDate: '2026-12-07',
@@ -396,6 +906,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Adaeze Okafor',
       initials: 'AO',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       type: 'Leave',
       date: 'Thu 17 Dec',
       isoDate: '2026-12-17',
@@ -412,6 +923,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Chidi Obi',
       initials: 'CO',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       type: 'Correction',
       date: formatShortDate(yesterday),
       isoDate: yesterdayISO,
@@ -428,6 +940,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Ibrahim Sule',
       initials: 'IS',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       type: 'Device',
       date: formatShortDate(now),
       isoDate: todayISO,
@@ -444,6 +957,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Zainab Yusuf',
       initials: 'ZY',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       type: 'Correction',
       date: formatShortDate(now),
       isoDate: todayISO,
@@ -464,6 +978,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Chidi Obi',
       initials: 'CO',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       category: 'Missing check-out',
       issue: 'Missing check-out',
       requested: 'Fix check-out · yesterday 17:40',
@@ -482,11 +997,16 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Ibrahim Sule',
       initials: 'IS',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       category: 'New device',
       issue: 'New device',
       requested: 'Approve device · Pixel 7a',
       reason: 'My old phone broke. Same person, new handset.',
       requestType: 'Device',
+      pendingDeviceId: 'dev-p9-pixel7a-new',
+      pendingDeviceLabel: 'Pixel 7a · Android 15 (new)',
+      riskScore: 40,
+      flags: ['new_device'],
       targetDate: todayISO,
       status: 'pending',
       createdAt: nowISO,
@@ -499,6 +1019,7 @@ export function createSeedDatabase(now = new Date()) {
       name: 'Zainab Yusuf',
       initials: 'ZY',
       campus: 'Lagos Main',
+      campusId: 'lagos-main',
       category: 'Late',
       issue: 'Late by 34 min',
       requested: 'Present instead of Late · today 09:04',
@@ -547,48 +1068,289 @@ export function createSeedDatabase(now = new Date()) {
     },
   }
 
-  const auditLogs = [
+  const flags = [
     {
-      id: 'aud-1',
-      seq: 1,
-      at: nowISO,
-      timestamp: nowISO,
-      type: 'system_seeded',
-      category: 'System',
-      actorId: 'system',
-      actorEmail: 'system@ias.edu',
-      actor: 'System',
-      actorRole: 'system',
-      action: 'system.seeded',
-      targetType: 'database',
-      targetId: 'ias-db',
-      target: 'IAS Database',
-      summary: 'Initialized internship attendance database with 3 campuses and 16-intern roster',
-      details: 'Initialized internship attendance database with 3 campuses and 16-intern roster',
-      meta: { campuses: 3, rosterCount: roster.length, queueCount: queue.length },
+      id: 'flg-seed-1',
+      queueId: 'q2',
+      personId: 'p9',
+      userId: 'u-p9',
+      name: 'Ibrahim Sule',
+      campus: 'Lagos Main',
+      campusId: 'lagos-main',
+      severity: 'medium',
+      riskScore: 40,
+      flags: ['new_device'],
+      reason: 'Unrecognized device submitted during morning check-in',
+      status: 'open',
+      createdAt: nowISO,
     },
   ]
 
-  return {
+  const notifications = [
+    {
+      id: 'notif-seed-ibadan',
+      userId: null,
+      targetRoles: ['supervisor', 'campus_admin', 'programme_admin'],
+      campusId: 'ibadan-hub',
+      type: 'kiosk_offline',
+      title: 'Kiosk offline: Ibadan Hub',
+      body: 'No heartbeat received for 38 minutes. Switched to offline failover.',
+      message: 'No heartbeat received for 38 minutes. Switched to offline failover.',
+      to: '/supervisor/display',
+      read: false,
+      readAt: null,
+      createdAt: nowISO,
+    },
+    {
+      id: 'notif-seed-queue',
+      userId: null,
+      targetRoles: ['supervisor', 'campus_admin'],
+      campusId: 'lagos-main',
+      type: 'queue_alert',
+      title: '3 pending exceptions at Lagos Main',
+      body: 'Review missing check-out, new device approval, and late correction.',
+      message: 'Review missing check-out, new device approval, and late correction.',
+      to: '/supervisor/exceptions',
+      read: false,
+      readAt: null,
+      createdAt: nowISO,
+    },
+  ]
+
+  const drills = [
+    {
+      id: 'drill-seed-1',
+      backupRef: 'ias-backup-2026-12-01.json',
+      outcome: 'passed',
+      recoveryTimeMinutes: 4,
+      notes: 'Quarterly disaster recovery verification drill — JSON & audit hash chain verified.',
+      integrityValid: true,
+      executedBy: 'admin@ias.edu',
+      executedAt: '2026-12-01T10:00:00.000Z',
+    },
+  ]
+
+  const satisfactionRatings = [
+    { id: 'sat-1', userId: 'u-p1', campusId: 'lagos-main', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
+    { id: 'sat-2', userId: 'u-p6', campusId: 'lagos-main', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
+    { id: 'sat-3', userId: 'u-p10', campusId: 'abuja-annex', rating: 5, comment: 'Clear schedule tracker.', createdAt: nowISO },
+  ]
+
+  const db = {
     meta: {
-      version: 1,
+      version: 2,
       seededAt: nowISO,
       savedOn: todayISO,
     },
+    systemConfig: { ...DEFAULT_SYSTEM_CONFIG, campusOverrides: {} },
     campuses,
+    cohorts,
+    holidays,
+    sessions: {},
+    kioskCredentials: {},
+    kioskTokens: [],
+    kioskTokenRedemptions: [],
+    idempotencyKeys: [],
+    rateLimits: { otp: {}, scan: {} },
     users,
     roster,
     todayByUser,
     recordsByUser,
     scheduleVersionsByUser,
+    checkEvents,
     requests,
     queue,
     decisions: [],
     displays,
     offlineQueue: [],
     otpChallenges: {},
-    auditLogs,
+    notifications,
+    flags,
+    drills,
+    retentionRuns: [],
+    satisfactionRatings,
+    auditLogs: [],
   }
+
+  getOrCreateSession(db, 'lagos-main', todayISO, now)
+  getOrCreateSession(db, 'abuja-annex', todayISO, now)
+  getOrCreateSession(db, 'ibadan-hub', todayISO, now)
+
+  appendAuditLog(db, {
+    actorId: 'system',
+    actorEmail: 'system@ias.edu',
+    actorRole: 'system',
+    action: 'system.seeded',
+    category: 'System',
+    targetType: 'database',
+    targetId: 'ias-db',
+    target: 'IAS Database',
+    summary: 'Initialized internship attendance database with 3 campuses, 6 roles, and 16-intern roster',
+    details: { campuses: 3, rosterCount: roster.length, queueCount: queue.length },
+  })
+
+  return db
+}
+
+/**
+ * Upgrade older persisted v1 databases seamlessly to v2 schema.
+ */
+export function ensureDbSchema(db) {
+  if (!db || typeof db !== 'object') return createSeedDatabase()
+  const now = new Date()
+  const nowISO = now.toISOString()
+
+  db.systemConfig = {
+    ...DEFAULT_SYSTEM_CONFIG,
+    ...(db.systemConfig || {}),
+    campusOverrides: { ...(db.systemConfig?.campusOverrides || {}) },
+  }
+
+  if (!Array.isArray(db.campuses)) db.campuses = []
+  const codeDefaults = { 'lagos-main': 'LAG', 'abuja-annex': 'ABJ', 'ibadan-hub': 'IBD' }
+  db.campuses.forEach((c) => {
+    if (!c.slug) c.slug = String(c.id || c.name || 'campus').toLowerCase().replace(/\s+/g, '-')
+    if (!c.id) c.id = c.slug
+    if (!c.code) c.code = codeDefaults[c.slug] || c.slug.slice(0, 3).toUpperCase()
+    if (!c.status) c.status = 'active'
+    if (c.minDaysPerWeek == null) c.minDaysPerWeek = 2
+    if (c.crossMidnight == null) c.crossMidnight = false
+    // Strip legacy static seeded KPI numbers if they are leftover on disk
+    delete c.expected
+    delete c.present
+    delete c.late
+    delete c.absent
+    delete c.unaccounted
+  })
+
+  if (!Array.isArray(db.cohorts)) {
+    db.cohorts = [
+      {
+        id: 'cohort-2026-q4',
+        name: '2026 Q4 National Cohort',
+        campusId: 'lagos-main',
+        campus: 'Lagos Main',
+        programme: 'All Programmes',
+        startDate: '2026-10-06',
+        endDate: '2027-03-31',
+        minCommittedDays: 2,
+        status: 'active',
+        createdAt: '2026-10-01T08:00:00.000Z',
+      },
+    ]
+  }
+  if (!Array.isArray(db.holidays)) {
+    db.holidays = [
+      {
+        id: 'hol-xmas-2026',
+        date: '2026-12-25',
+        name: 'Christmas Day',
+        campusId: 'all',
+        campus: 'All campuses',
+        type: 'public_holiday',
+        createdAt: '2026-10-01T08:00:00.000Z',
+        createdBy: 'admin@ias.edu',
+      },
+    ]
+  }
+
+  if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {}
+  if (!db.kioskCredentials || typeof db.kioskCredentials !== 'object') db.kioskCredentials = {}
+  if (!Array.isArray(db.kioskTokens)) db.kioskTokens = []
+  if (!Array.isArray(db.kioskTokenRedemptions)) db.kioskTokenRedemptions = []
+  if (!Array.isArray(db.idempotencyKeys)) db.idempotencyKeys = []
+  if (!db.rateLimits || typeof db.rateLimits !== 'object') db.rateLimits = { otp: {}, scan: {} }
+  if (!db.rateLimits.otp) db.rateLimits.otp = {}
+  if (!db.rateLimits.scan) db.rateLimits.scan = {}
+  if (!Array.isArray(db.checkEvents)) db.checkEvents = []
+  if (!Array.isArray(db.notifications)) db.notifications = []
+  if (!Array.isArray(db.flags)) db.flags = []
+  if (!Array.isArray(db.drills)) {
+    db.drills = [
+      {
+        id: 'drill-seed-1',
+        backupRef: 'ias-backup-2026-12-01.json',
+        outcome: 'passed',
+        recoveryTimeMinutes: 4,
+        notes: 'Baseline disaster recovery drill verified.',
+        integrityValid: true,
+        executedBy: 'admin@ias.edu',
+        executedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ]
+  }
+  if (!Array.isArray(db.retentionRuns)) db.retentionRuns = []
+  if (!Array.isArray(db.satisfactionRatings)) {
+    db.satisfactionRatings = [
+      { id: 'sat-1', userId: 'u-p1', campusId: 'lagos-main', rating: 5, comment: 'Fast morning QR scan.', createdAt: nowISO },
+      { id: 'sat-2', userId: 'u-p6', campusId: 'lagos-main', rating: 4, comment: 'Backup code works reliably.', createdAt: nowISO },
+    ]
+  }
+
+  if (!Array.isArray(db.users)) db.users = []
+  if (!Array.isArray(db.roster)) db.roster = []
+
+  // Ensure staff users for all 6 roles exist and upgrade legacy admin@ias.edu to programme_admin
+  const adminUser = db.users.find((u) => u.email?.toLowerCase() === 'admin@ias.edu')
+  if (adminUser && adminUser.role === 'admin') {
+    adminUser.role = 'programme_admin'
+  }
+  const staffDefaults = buildStaffUsers(nowISO)
+  for (const staff of staffDefaults) {
+    if (!db.users.some((u) => u.email?.toLowerCase() === staff.email)) {
+      db.users.push(staff)
+    }
+  }
+
+  // Enrich user & roster fields
+  db.users.forEach((u, idx) => {
+    if (u.phone === undefined) u.phone = `+234 803 ${String(300 + idx).padStart(3, '0')} 0000`
+    if (u.studentRef === undefined) {
+      u.studentRef = u.role === 'internee' ? `IAS-2026-${String(idx + 1).padStart(4, '0')}` : null
+    }
+    if (u.cohortId === undefined) {
+      u.cohortId =
+        u.role === 'internee'
+          ? u.campusId === 'abuja-annex'
+            ? 'cohort-abuja-2026-q4'
+            : 'cohort-2026-q4'
+          : null
+    }
+    if (u.endedAt === undefined) u.endedAt = u.role === 'internee' ? '2027-03-31' : null
+    if (u.emailVerified === undefined) u.emailVerified = true
+    if (u.consentVersion === undefined) u.consentVersion = db.systemConfig.privacyNoticeVersion || 'v1.0'
+    if (u.consentAcceptedAt === undefined) u.consentAcceptedAt = u.startedAt ? `${u.startedAt}T08:00:00.000Z` : nowISO
+    if (!u.notificationPrefs) u.notificationPrefs = { muteReminders: false }
+    if (u.pendingSchedule === undefined) u.pendingSchedule = null
+  })
+
+  db.roster.forEach((r) => {
+    const u = db.users.find((user) => user.id === r.userId || user.rosterId === r.id)
+    if (u) {
+      if (!r.email) r.email = u.email
+      if (!r.phone) r.phone = u.phone
+      if (!r.studentRef) r.studentRef = u.studentRef
+      if (!r.cohortId) r.cohortId = u.cohortId
+      if (!r.endedAt) r.endedAt = u.endedAt
+    }
+  })
+
+  // Ensure audit log entries have hash-chain metadata when upgrading legacy DB
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = []
+  let needsChainInit = db.auditLogs.some((l) => !l.entryHash)
+  if (needsChainInit) {
+    let prev = GENESIS_HASH
+    db.auditLogs.forEach((l, i) => {
+      if (!l.seq) l.seq = i + 1
+      if (!l.at) l.at = l.timestamp || nowISO
+      l.prevHash = prev
+      l.entryHash = computeAuditHash(prev, l)
+      prev = l.entryHash
+    })
+  }
+
+  db.meta = { ...(db.meta || {}), version: 2 }
+  return db
 }
 
 let cachedDb = null
@@ -610,7 +1372,9 @@ export function loadDb() {
   if (fs.existsSync(dbPath)) {
     try {
       const raw = fs.readFileSync(dbPath, 'utf8')
-      cachedDb = JSON.parse(raw)
+      const parsed = JSON.parse(raw)
+      const upgraded = ensureDbSchema(parsed)
+      cachedDb = upgraded
       cachedDbPath = dbPath
       return cachedDb
     } catch {
@@ -654,43 +1418,13 @@ export function resetDatabase() {
       actorEmail: 'demo@ias.edu',
       actorRole: 'system',
       action: 'demo.reset',
+      category: 'System',
       targetType: 'database',
       targetId: 'ias-db',
       summary: 'Demo database reset to fresh deterministic seed',
     })
     return db
   })
-}
-
-export function appendAuditLog(db, entry) {
-  if (!Array.isArray(db.auditLogs)) db.auditLogs = []
-  const seq = (db.auditLogs[db.auditLogs.length - 1]?.seq || 0) + 1
-  const nowISO = new Date().toISOString()
-  const detailsText =
-    typeof entry.details === 'string'
-      ? entry.details
-      : entry.summary || entry.action
-  const record = {
-    id: `aud-${seq}-${crypto.randomBytes(3).toString('hex')}`,
-    seq,
-    at: nowISO,
-    timestamp: nowISO,
-    type: String(entry.action || 'event').replace(/\./g, '_'),
-    category: entry.category || entry.action || 'Event',
-    actorId: entry.actorId || 'anonymous',
-    actorEmail: entry.actorEmail || 'unknown',
-    actor: entry.actorName || entry.actorEmail || 'System',
-    actorRole: entry.actorRole || 'unknown',
-    action: entry.action,
-    targetType: entry.targetType || null,
-    targetId: entry.targetId || null,
-    target: entry.target || entry.targetId || '—',
-    summary: entry.summary || entry.action,
-    details: detailsText,
-    meta: typeof entry.details === 'object' && entry.details !== null ? entry.details : entry.meta || null,
-  }
-  db.auditLogs.push(record)
-  return record
 }
 
 export function ensureUserToday(db, user, todayISO = isoDate(new Date())) {
@@ -716,9 +1450,11 @@ export function sanitizeUser(user) {
     ? 'pending'
     : user.deviceApproved
       ? 'approved'
-      : user.rosterId === 'p9'
-        ? 'pending'
-        : 'revoked'
+      : user.deviceId
+        ? user.rosterId === 'p9'
+          ? 'pending'
+          : 'revoked'
+        : 'none'
   return {
     id: user.id,
     rosterId: user.rosterId ?? null,
@@ -727,9 +1463,13 @@ export function sanitizeUser(user) {
     firstName: user.firstName || user.name.split(' ')[0],
     initials: user.initials || initialsOf(user.name),
     role: user.role,
+    effectiveRole: normalizeRole(user.role),
     campus: user.campus,
     campusId: user.campusId,
     programme: user.programme,
+    phone: user.phone || null,
+    studentRef: user.studentRef || null,
+    cohortId: user.cohortId || null,
     device: user.device,
     deviceId: user.deviceId,
     deviceApproved: Boolean(user.deviceApproved),
@@ -737,8 +1477,14 @@ export function sanitizeUser(user) {
     deviceApprovedAt: user.deviceApprovedAt || null,
     deviceRemovalRequested: Boolean(user.deviceRemovalRequested),
     days: Array.isArray(user.days) ? user.days : ['Mon', 'Thu'],
+    pendingSchedule: user.pendingSchedule || null,
     onboarded: Boolean(user.onboarded),
     startedAt: user.startedAt || '2026-10-06',
+    endedAt: user.endedAt || null,
+    emailVerified: Boolean(user.emailVerified ?? true),
+    consentVersion: user.consentVersion || 'v1.0',
+    consentAcceptedAt: user.consentAcceptedAt || null,
+    notificationPrefs: user.notificationPrefs || { muteReminders: false },
     status: user.status || 'active',
   }
 }

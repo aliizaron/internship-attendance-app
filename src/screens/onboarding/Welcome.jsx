@@ -3,10 +3,11 @@ import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { navigate } from '../../router.jsx'
 import { DAY_LONG, DAY_NAMES } from '../../data/seed.js'
+import { t } from '../../lib/i18n.js'
 
 const STEPS = [
   ['Today', 'Check in when you arrive. The code on the screen changes every minute.'],
-  ['Each week', 'Attend the days you chose. You can change them any time.'],
+  ['Each week', 'Attend the days you chose. You can propose changes any time.'],
   ['Each day', 'Check out before you leave so your hours are recorded.'],
 ]
 
@@ -20,6 +21,22 @@ function nextOccurrence(now, dayName) {
   return d
 }
 
+function nextScheduledDay(now, days) {
+  const list = Array.isArray(days) && days.length > 0 ? days : ['Mon']
+  let bestDay = list[0]
+  let bestDate = nextOccurrence(now, bestDay)
+
+  for (const dayName of list.slice(1)) {
+    const candidate = nextOccurrence(now, dayName)
+    if (candidate.getTime() < bestDate.getTime()) {
+      bestDay = dayName
+      bestDate = candidate
+    }
+  }
+
+  return { dayName: bestDay, date: bestDate }
+}
+
 function formatDayList(names) {
   if (names.length === 0) return 'No days selected'
   if (names.length === 1) return names[0]
@@ -28,14 +45,23 @@ function formatDayList(names) {
 }
 
 export function Welcome() {
-  const { days, now } = useStore()
+  const { days, now, systemConfig, windowConfig } = useStore()
   const ordered = [...(days || [])].sort(
     (a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b),
   )
-  const first = ordered[0] || 'Mon'
-  const firstDate = nextOccurrence(now, first)
+  const { dayName: first, date: firstDate } = nextScheduledDay(now, ordered)
   const names = ordered.map((d) => DAY_LONG[d]).filter(Boolean)
   const summary = formatDayList(names)
+  const minDays =
+    typeof systemConfig?.minCommittedDays === 'number' && systemConfig.minCommittedDays > 0
+      ? systemConfig.minCommittedDays
+      : 2
+
+  const open = windowConfig?.open || systemConfig?.checkinOpen || '07:30'
+  const close = windowConfig?.close || systemConfig?.checkinClose || '09:30'
+  const lateAfter = windowConfig?.lateAfter || systemConfig?.lateAfter || '08:15'
+  const checkoutOpen = windowConfig?.checkoutOpen || systemConfig?.checkoutOpen || '16:00'
+  const sessionClose = windowConfig?.sessionClose || systemConfig?.sessionClose || '17:00'
 
   return (
     <div className="phone">
@@ -55,24 +81,37 @@ export function Welcome() {
             <Icon name="checkCircle" size={28} />
           </div>
           <div className="stack stack-12">
-            <h1 className="display-m">You're set up</h1>
+            <h1 className="display-m">{t('onboarding.welcomeTitle')}</h1>
             <p className="body muted">
-              Your first check-in is{' '}
+              {t('onboarding.welcomeFirstCheckIn')}{' '}
               <span className="strong ink">{DAY_LONG[first] || 'Monday'}</span>,{' '}
               {firstDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.
             </p>
           </div>
 
           <div className="card">
-            <div className="eyebrow mb-8">Your week</div>
+            <div className="eyebrow mb-8">{t('onboarding.yourWeek')}</div>
             <div className="heading">{summary}</div>
             <p className="body muted mt-8">
-              At least 2 days a week. Your supervisor is notified if you change them.
+              {t('onboarding.welcomeMinNote', { min: minDays })}
+            </p>
+          </div>
+
+          <div className="card card--flat" style={{ background: 'var(--paper)' }}>
+            <div className="eyebrow mb-8">{t('onboarding.campusWindow')}</div>
+            <p className="body mono-sm">
+              {t('onboarding.campusWindowDetail', {
+                open,
+                close,
+                lateAfter,
+                checkoutOpen,
+                sessionClose,
+              })}
             </p>
           </div>
 
           <div className="stack stack-16 mt-8">
-            <div className="eyebrow">What happens next</div>
+            <div className="eyebrow">{t('onboarding.whatHappensNext')}</div>
             {STEPS.map(([title, body], i) => (
               <div key={title} className="row row-12" style={{ alignItems: 'flex-start' }}>
                 <span
@@ -102,7 +141,7 @@ export function Welcome() {
 
         <div className="stack stack-8 mt-24">
           <Button block size="lg" onClick={() => navigate('/home')}>
-            Go to home
+            {t('onboarding.goToHome')}
           </Button>
         </div>
       </div>

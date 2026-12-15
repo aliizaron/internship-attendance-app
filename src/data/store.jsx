@@ -7,8 +7,31 @@ import {
   minutesOf,
 } from './seed.js'
 import api, { clearAuthToken, getAuthToken, setAuthToken } from '../lib/api.js'
+import { getDeviceId, getDeviceLabel } from '../lib/device.js'
 
 const CLOCK_KEY = 'ias-clock-v1'
+export const OFFLINE_QUEUE_KEY = 'ias-offline-queue-v1'
+
+export const ALL_ROLES = [
+  'internee',
+  'supervisor',
+  'campus_admin',
+  'programme_admin',
+  'admin',
+  'auditor',
+]
+
+export const SUPERVISOR_ROLES = new Set([
+  'supervisor',
+  'campus_admin',
+  'programme_admin',
+  'admin',
+  'auditor',
+])
+
+export function isSupervisorRole(role) {
+  return SUPERVISOR_ROLES.has(role)
+}
 
 export const CLOCKS = {
   early: { label: '07:12', time: '07:12', hint: 'before the window' },
@@ -16,7 +39,24 @@ export const CLOCKS = {
   evening: { label: '16:42', time: '16:42', hint: 'check-out open' },
 }
 
-export const WINDOW = { open: '07:30', close: '09:30', checkout: '15:30', lateAfter: '08:15' }
+export const DEFAULT_SYSTEM_CONFIG = {
+  checkinOpen: '07:30',
+  checkinClose: '09:30',
+  lateAfter: '08:15',
+  checkoutOpen: '16:00',
+  sessionClose: '17:00',
+  minCommittedDays: 2,
+  qrTtlSeconds: 60,
+}
+
+export const WINDOW = {
+  open: DEFAULT_SYSTEM_CONFIG.checkinOpen,
+  close: DEFAULT_SYSTEM_CONFIG.checkinClose,
+  checkout: DEFAULT_SYSTEM_CONFIG.checkoutOpen,
+  checkoutOpen: DEFAULT_SYSTEM_CONFIG.checkoutOpen,
+  sessionClose: DEFAULT_SYSTEM_CONFIG.sessionClose,
+  lateAfter: DEFAULT_SYSTEM_CONFIG.lateAfter,
+}
 
 export const USER = {
   id: 'p0',
@@ -39,6 +79,32 @@ function loadClock() {
     /* ignore */
   }
   return 'morning'
+}
+
+function loadOfflineQueue() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function persistOfflineQueue(queue) {
+  try {
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue))
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function generateIdempotencyKey(prefix = 'scan') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 function deriveInitials(name = '') {
@@ -80,6 +146,23 @@ function normalizeToday(rawToday) {
   }
 }
 
+function normalizeSystemConfig(raw) {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SYSTEM_CONFIG
+  return {
+    ...DEFAULT_SYSTEM_CONFIG,
+    ...raw,
+    checkinOpen: raw.checkinOpen || raw.open || DEFAULT_SYSTEM_CONFIG.checkinOpen,
+    checkinClose: raw.checkinClose || raw.close || DEFAULT_SYSTEM_CONFIG.checkinClose,
+    lateAfter: raw.lateAfter || DEFAULT_SYSTEM_CONFIG.lateAfter,
+    checkoutOpen: raw.checkoutOpen || raw.checkout || DEFAULT_SYSTEM_CONFIG.checkoutOpen,
+    sessionClose: raw.sessionClose || DEFAULT_SYSTEM_CONFIG.sessionClose,
+    minCommittedDays:
+      typeof raw.minCommittedDays === 'number' && raw.minCommittedDays > 0
+        ? raw.minCommittedDays
+        : DEFAULT_SYSTEM_CONFIG.minCommittedDays,
+  }
+}
+
 function createInitialState() {
   return {
     authed: false,
@@ -91,9 +174,16 @@ function createInitialState() {
     profile: USER,
     days: ['Mon', 'Thu'],
     scheduleVersions: [],
+    pendingSchedule: null,
+    weeklyCompliance: null,
     today: { status: 'none', in: null, out: null, late: false },
+    sessionToday: null,
     records: [],
     requests: [],
+    notifications: [],
+    holidays: [],
+    systemConfig: DEFAULT_SYSTEM_CONFIG,
+    offlineQueue: loadOfflineQueue(),
     clock: loadClock(),
     roster: [],
     queue: [],
@@ -114,8 +204,20 @@ export function StoreProvider({ children }) {
   const [state, setState] = useState(createInitialState)
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
+
   const clockRef = useRef(state.clock)
   clockRef.current = state.clock
+
+  const roleRef = useRef(state.role)
+  roleRef.current = state.role
+
+  const authedRef = useRef(state.authed)
+  authedRef.current = state.authed
+
+  const offlineQueueRef = useRef(state.offlineQueue)
+  offlineQueueRef.current = state.offlineQueue
+
+  const syncingQueueRef = useRef(false)
 
   useEffect(() => {
     try {
@@ -126,9 +228,13 @@ export function StoreProvider({ children }) {
   }, [state.clock])
 
   useEffect(() => {
+    persistOfflineQueue(state.offlineQueue)
+  }, [state.offlineQueue])
+
+  useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), 4000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setToast(null), 4000)
+    return () => clearTimeout(timer)
   }, [toast])
 
   const showToast = useCallback((message) => {
@@ -138,7 +244,8 @@ export function StoreProvider({ children }) {
   const applyMyState = useCallback((data) => {
     if (!data) return
     setState((s) => {
-      const profile = data.profile || data.user ? normalizeProfile(data.profile || data.user) : s.profile
+      const profile =
+        data.profile || data.user ? normalizeProfile(data.profile || data.user) : s.profile
       const days = Array.isArray(data.days)
         ? data.days
         : Array.isArray(data.schedule?.days)
@@ -149,12 +256,25 @@ export function StoreProvider({ children }) {
         : Array.isArray(data.schedule?.versions)
           ? data.schedule.versions
           : s.scheduleVersions
+      const pendingSchedule =
+        data.pendingSchedule !== undefined
+          ? data.pendingSchedule
+          : data.schedule?.pending !== undefined
+            ? data.schedule.pending
+            : scheduleVersions.find((v) => {
+                const st = String(v?.status || '').toLowerCase()
+                return st === 'pending' || st === 'proposed'
+              }) || null
       const onboarded =
         typeof data.onboarded === 'boolean'
           ? data.onboarded
           : typeof data.user?.onboarded === 'boolean'
             ? data.user.onboarded
             : s.onboarded
+      const nextConfig =
+        data.systemConfig || data.config || data.settings
+          ? normalizeSystemConfig(data.systemConfig || data.config || data.settings)
+          : s.systemConfig
       return {
         ...s,
         profile,
@@ -163,11 +283,35 @@ export function StoreProvider({ children }) {
         onboarded,
         days,
         scheduleVersions,
+        pendingSchedule,
+        weeklyCompliance:
+          data.weeklyCompliance !== undefined ? data.weeklyCompliance : s.weeklyCompliance,
         today: data.today ? normalizeToday(data.today) : s.today,
+        sessionToday:
+          data.sessionToday !== undefined
+            ? data.sessionToday
+            : data.session !== undefined
+              ? data.session
+              : s.sessionToday,
         records: Array.isArray(data.records) ? data.records : s.records,
         requests: Array.isArray(data.requests) ? data.requests : s.requests,
+        holidays: Array.isArray(data.holidays) ? data.holidays : s.holidays,
+        notifications: Array.isArray(data.notifications) ? data.notifications : s.notifications,
+        systemConfig: nextConfig,
       }
     })
+  }, [])
+
+  const refreshNotifications = useCallback(async () => {
+    if (!getAuthToken()) return []
+    try {
+      const res = await api.getNotifications()
+      const items = Array.isArray(res) ? res : res?.notifications || res?.items || []
+      setState((s) => ({ ...s, notifications: items }))
+      return items
+    } catch {
+      return null
+    }
   }, [])
 
   const refreshMe = useCallback(async () => {
@@ -184,11 +328,17 @@ export function StoreProvider({ children }) {
     }
   }, [applyMyState])
 
-  const refreshSupervisor = useCallback(async () => {
-    const [rosterRes, exceptionsRes, displaysRes] = await Promise.allSettled([
+  const refreshSupervisor = useCallback(async (roleOverride) => {
+    const activeRole = roleOverride || roleRef.current
+    if (!isSupervisorRole(activeRole)) {
+      return null
+    }
+
+    const [rosterRes, exceptionsRes, displaysRes, sessionRes] = await Promise.allSettled([
       api.getRoster(),
       api.getExceptions(),
       api.getDisplays(),
+      api.getTodaySession(),
     ])
 
     setState((s) => {
@@ -199,7 +349,9 @@ export function StoreProvider({ children }) {
       }
       if (exceptionsRes.status === 'fulfilled' && exceptionsRes.value) {
         const val = exceptionsRes.value
-        next.queue = Array.isArray(val) ? val : val.exceptions || val.queue || val.items || s.queue
+        next.queue = Array.isArray(val)
+          ? val
+          : val.exceptions || val.queue || val.items || s.queue
         if (Array.isArray(val.decisions)) {
           next.decisions = val.decisions
         }
@@ -208,9 +360,134 @@ export function StoreProvider({ children }) {
         const val = displaysRes.value
         next.displays = Array.isArray(val) ? val : val.displays || val.items || s.displays
       }
+      if (sessionRes.status === 'fulfilled' && sessionRes.value) {
+        next.sessionToday = sessionRes.value.session || sessionRes.value
+      }
       return next
     })
+    return true
   }, [])
+
+  /* ---------------- Offline Scan Queue ---------------- */
+
+  const enqueueOfflineScan = useCallback(
+    (item = {}) => {
+      const entry = {
+        ...item,
+        id: item.id || generateIdempotencyKey('q'),
+        idempotencyKey: item.idempotencyKey || generateIdempotencyKey('scan'),
+        clientTime: item.clientTime || new Date().toISOString(),
+        queuedAt: new Date().toISOString(),
+        deviceId: item.deviceId || getDeviceId(),
+        deviceLabel: item.deviceLabel || getDeviceLabel(),
+      }
+      setState((s) => {
+        const nextQueue = [...s.offlineQueue, entry]
+        offlineQueueRef.current = nextQueue
+        persistOfflineQueue(nextQueue)
+        return {
+          ...s,
+          offlineQueue: nextQueue,
+          lastScanResult: {
+            ok: true,
+            queued: true,
+            offline: true,
+            outcome: 'queued',
+            message: 'Offline — scan queued and will sync automatically when reconnected.',
+            ...entry,
+          },
+        }
+      })
+      showToast('Offline — scan queued for automatic sync')
+      return entry
+    },
+    [showToast],
+  )
+
+  const syncOfflineQueue = useCallback(async () => {
+    if (syncingQueueRef.current) return { synced: 0, remaining: offlineQueueRef.current.length }
+    if (!getAuthToken()) return { synced: 0, remaining: offlineQueueRef.current.length }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { synced: 0, remaining: offlineQueueRef.current.length }
+    }
+
+    const snapshot = [...offlineQueueRef.current]
+    if (snapshot.length === 0) return { synced: 0, remaining: 0 }
+
+    syncingQueueRef.current = true
+    let synced = 0
+    const remaining = []
+
+    try {
+      for (const entry of snapshot) {
+        const payload = {
+          ...entry,
+          clientTime: entry.clientTime || entry.queuedAt,
+          offlineQueued: true,
+          deviceId: entry.deviceId || getDeviceId(),
+          deviceLabel: entry.deviceLabel || getDeviceLabel(),
+        }
+        try {
+          const res = await api.scanAttendance(payload, {
+            idempotencyKey: entry.idempotencyKey,
+          })
+          synced += 1
+          setState((s) => ({
+            ...s,
+            lastScanResult: { ok: true, syncedFromQueue: true, ...res },
+          }))
+        } catch (err) {
+          const isNetwork =
+            err.status === 0 || err.status === 503 || err.code === 'NETWORK_ERROR'
+          if (isNetwork) {
+            remaining.push(entry)
+          } else {
+            // Terminal server rejection (e.g. expired or already recorded) — do not retry forever
+            setState((s) => ({
+              ...s,
+              lastScanResult: {
+                ok: false,
+                outcome: err.data?.outcome || err.code || 'invalid',
+                message: err.message,
+                ...(err.data || {}),
+              },
+            }))
+          }
+        }
+      }
+
+      offlineQueueRef.current = remaining
+      persistOfflineQueue(remaining)
+      setState((s) => ({ ...s, offlineQueue: remaining }))
+
+      if (synced > 0) {
+        const tasks = [refreshMe()]
+        if (isSupervisorRole(roleRef.current)) {
+          tasks.push(refreshSupervisor(roleRef.current))
+        }
+        await Promise.allSettled(tasks)
+        showToast(
+          remaining.length > 0
+            ? `Synced ${synced} queued scan${synced === 1 ? '' : 's'}; ${remaining.length} still pending.`
+            : `Synced ${synced} queued scan${synced === 1 ? '' : 's'}`,
+        )
+      }
+
+      return { synced, remaining: remaining.length }
+    } finally {
+      syncingQueueRef.current = false
+    }
+  }, [refreshMe, refreshSupervisor, showToast])
+
+  useEffect(() => {
+    const handleOnline = () => {
+      if (authedRef.current && offlineQueueRef.current.length > 0) {
+        syncOfflineQueue()
+      }
+    }
+    window.addEventListener('online', handleOnline)
+    return () => window.removeEventListener('online', handleOnline)
+  }, [syncOfflineQueue])
 
   const hydrateAfterAuth = useCallback(
     async (authResponse) => {
@@ -218,6 +495,10 @@ export function StoreProvider({ children }) {
       if (token) setAuthToken(token)
 
       const rawUser = authResponse?.user || authResponse?.profile || null
+      const nextRole = rawUser?.role || 'internee'
+      roleRef.current = nextRole
+      authedRef.current = true
+
       if (rawUser) {
         const profile = normalizeProfile(rawUser)
         setState((s) => ({
@@ -239,14 +520,17 @@ export function StoreProvider({ children }) {
         setState((s) => ({ ...s, authed: true, pendingEmail: '', demoOtpCode: '' }))
       }
 
-      const nextRole = rawUser?.role || 'internee'
-      const tasks = [refreshMe()]
-      if (nextRole === 'supervisor' || nextRole === 'admin') {
-        tasks.push(refreshSupervisor())
+      const tasks = [refreshMe(), refreshNotifications()]
+      if (isSupervisorRole(nextRole)) {
+        tasks.push(refreshSupervisor(nextRole))
       }
       await Promise.allSettled(tasks)
+
+      if (offlineQueueRef.current.length > 0) {
+        syncOfflineQueue()
+      }
     },
-    [refreshMe, refreshSupervisor],
+    [refreshMe, refreshNotifications, refreshSupervisor, syncOfflineQueue],
   )
 
   /* Hydrate auth config & existing session on mount */
@@ -269,6 +553,9 @@ export function StoreProvider({ children }) {
               googleClientId,
               googleEnabled: Boolean(googleClientId),
             },
+            systemConfig: cfg.systemConfig
+              ? normalizeSystemConfig(cfg.systemConfig)
+              : s.systemConfig,
           }))
         })
         .catch(() => {
@@ -282,6 +569,8 @@ export function StoreProvider({ children }) {
           if (!active) return
           const rawUser = me?.user || me?.profile || me
           const profile = normalizeProfile(rawUser)
+          roleRef.current = profile.role
+          authedRef.current = true
           setState((s) => ({
             ...s,
             authed: true,
@@ -295,15 +584,20 @@ export function StoreProvider({ children }) {
                   ? rawUser.onboarded
                   : s.onboarded,
           }))
-          const bootTasks = [refreshMe()]
-          if (profile.role === 'supervisor' || profile.role === 'admin') {
-            bootTasks.push(refreshSupervisor())
+          const bootTasks = [refreshMe(), refreshNotifications()]
+          if (isSupervisorRole(profile.role)) {
+            bootTasks.push(refreshSupervisor(profile.role))
           }
           await Promise.allSettled(bootTasks)
+
+          if (active && offlineQueueRef.current.length > 0) {
+            syncOfflineQueue()
+          }
         } catch (err) {
           if (!active) return
           if (err.status === 401 || err.status === 403) {
             clearAuthToken()
+            authedRef.current = false
             setState((s) => ({ ...s, authed: false }))
           }
         }
@@ -317,7 +611,7 @@ export function StoreProvider({ children }) {
     return () => {
       active = false
     }
-  }, [refreshMe, refreshSupervisor])
+  }, [refreshMe, refreshNotifications, refreshSupervisor, syncOfflineQueue])
 
   /* Clock & time derived helpers */
   const now = useMemo(() => {
@@ -351,11 +645,15 @@ export function StoreProvider({ children }) {
   }, [])
 
   const verifyOtp = useCallback(
-    async (email, code) => {
+    async (email, code, extra = {}) => {
       const targetEmail = String(email || state.pendingEmail || state.email || '')
         .trim()
         .toLowerCase()
-      const res = await api.verifyOtp(targetEmail, String(code || '').trim())
+      const res = await api.verifyOtp(targetEmail, String(code || '').trim(), {
+        deviceId: getDeviceId(),
+        deviceLabel: getDeviceLabel(),
+        ...extra,
+      })
       await hydrateAfterAuth(res)
       return res
     },
@@ -363,8 +661,12 @@ export function StoreProvider({ children }) {
   )
 
   const loginWithGoogle = useCallback(
-    async (payload) => {
-      const res = await api.loginWithGoogle(payload)
+    async (payload = {}) => {
+      const res = await api.loginWithGoogle({
+        deviceId: getDeviceId(),
+        deviceLabel: getDeviceLabel(),
+        ...payload,
+      })
       await hydrateAfterAuth(res)
       return res
     },
@@ -386,10 +688,13 @@ export function StoreProvider({ children }) {
       /* ignore network/session errors on logout */
     }
     clearAuthToken()
+    authedRef.current = false
+    roleRef.current = 'internee'
     setState((s) => ({
       ...createInitialState(),
       clock: s.clock,
       authConfig: s.authConfig,
+      systemConfig: s.systemConfig,
     }))
     showToast('Signed out')
   }, [showToast])
@@ -401,17 +706,23 @@ export function StoreProvider({ children }) {
         setAuthToken(res.token || res.accessToken)
       }
       const rawUser = res?.user || res?.profile
+      const nextRole = rawUser?.role || role
+      roleRef.current = nextRole
       setState((s) => ({
         ...s,
         authed: true,
-        role: rawUser?.role || role,
-        profile: rawUser ? normalizeProfile(rawUser) : { ...s.profile, role },
+        role: nextRole,
+        profile: rawUser ? normalizeProfile(rawUser) : { ...s.profile, role: nextRole },
       }))
-      await Promise.allSettled([refreshMe(), refreshSupervisor()])
-      showToast(`Switched to ${role}`)
+      const tasks = [refreshMe(), refreshNotifications()]
+      if (isSupervisorRole(nextRole)) {
+        tasks.push(refreshSupervisor(nextRole))
+      }
+      await Promise.allSettled(tasks)
+      showToast(`Switched to ${nextRole}`)
       return res
     },
-    [refreshMe, refreshSupervisor, showToast],
+    [refreshMe, refreshNotifications, refreshSupervisor, showToast],
   )
 
   /* ---------------- Attendance & Internee Actions ---------------- */
@@ -420,14 +731,25 @@ export function StoreProvider({ children }) {
     async (payload = {}) => {
       const clockKey = payload.clock || clockRef.current || 'morning'
       const clockOverride = payload.clockOverride || CLOCKS[clockKey]?.time || CLOCKS.morning.time
+      const idempotencyKey = payload.idempotencyKey || generateIdempotencyKey('scan')
+      const clientTime = payload.clientTime || new Date().toISOString()
       const body = {
         ...payload,
         clock: clockKey,
         clockOverride,
+        idempotencyKey,
+        clientTime,
+        deviceId: payload.deviceId || getDeviceId(),
+        deviceLabel: payload.deviceLabel || getDeviceLabel(),
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const queued = enqueueOfflineScan(body)
+        return { ok: true, queued: true, offline: true, outcome: 'queued', ...queued }
       }
 
       try {
-        const res = await api.scanAttendance(body)
+        const res = await api.scanAttendance(body, { idempotencyKey })
         setState((s) => ({
           ...s,
           lastScanResult: {
@@ -435,9 +757,20 @@ export function StoreProvider({ children }) {
             ...res,
           },
         }))
-        await Promise.allSettled([refreshMe(), refreshSupervisor()])
+        const tasks = [refreshMe()]
+        if (isSupervisorRole(roleRef.current)) {
+          tasks.push(refreshSupervisor(roleRef.current))
+        }
+        await Promise.allSettled(tasks)
         return res
       } catch (err) {
+        const isNetwork =
+          err.status === 0 || err.status === 503 || err.code === 'NETWORK_ERROR'
+        if (isNetwork) {
+          const queued = enqueueOfflineScan(body)
+          return { ok: true, queued: true, offline: true, outcome: 'queued', ...queued }
+        }
+
         const failure = {
           ok: false,
           outcome: err.data?.outcome || err.code || 'invalid',
@@ -451,7 +784,7 @@ export function StoreProvider({ children }) {
         throw err
       }
     },
-    [refreshMe, refreshSupervisor],
+    [enqueueOfflineScan, refreshMe, refreshSupervisor],
   )
 
   const checkIn = useCallback(
@@ -487,15 +820,25 @@ export function StoreProvider({ children }) {
       const res = await api.saveSchedule(days, onboarding)
       setState((s) => ({
         ...s,
-        days: Array.isArray(res?.days) ? res.days : days,
+        days: Array.isArray(res?.days) ? res.days : onboarding ? days : s.days,
         scheduleVersions: Array.isArray(res?.scheduleVersions)
           ? res.scheduleVersions
           : Array.isArray(res?.versions)
             ? res.versions
             : s.scheduleVersions,
+        pendingSchedule:
+          res?.pendingSchedule !== undefined
+            ? res.pendingSchedule
+            : !onboarding && res?.pending
+              ? res.pending
+              : s.pendingSchedule,
         onboarded: onboarding ? true : s.onboarded,
       }))
-      await Promise.allSettled([refreshMe(), refreshSupervisor()])
+      const tasks = [refreshMe()]
+      if (isSupervisorRole(roleRef.current)) {
+        tasks.push(refreshSupervisor(roleRef.current))
+      }
+      await Promise.allSettled(tasks)
       return res
     },
     [refreshMe, refreshSupervisor],
@@ -505,10 +848,75 @@ export function StoreProvider({ children }) {
     setState((s) => ({ ...s, onboarded: true }))
   }, [])
 
+  const updateProfile = useCallback(
+    async (payload) => {
+      const res = await api.updateMyProfile(payload)
+      if (res?.profile || res?.user) {
+        const nextProfile = normalizeProfile(res.profile || res.user)
+        setState((s) => ({
+          ...s,
+          profile: nextProfile,
+          email: nextProfile.email || s.email,
+        }))
+      }
+      await refreshMe()
+      showToast('Profile updated')
+      return res
+    },
+    [refreshMe, showToast],
+  )
+
+  const submitSatisfaction = useCallback(
+    async (ratingOrPayload, comment = '') => {
+      const payload =
+        ratingOrPayload && typeof ratingOrPayload === 'object'
+          ? ratingOrPayload
+          : { rating: ratingOrPayload, comment }
+      const res = await api.submitSatisfaction(payload)
+      await refreshMe()
+      showToast('Thanks for your feedback')
+      return res
+    },
+    [refreshMe, showToast],
+  )
+
+  const markNotificationRead = useCallback(async (id) => {
+    setState((s) => ({
+      ...s,
+      notifications: s.notifications.map((n) =>
+        n.id === id ? { ...n, read: true, readAt: n.readAt || new Date().toISOString() } : n,
+      ),
+    }))
+    try {
+      const res = await api.markNotificationRead(id)
+      return res
+    } catch {
+      return null
+    }
+  }, [])
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const nowIso = new Date().toISOString()
+    setState((s) => ({
+      ...s,
+      notifications: s.notifications.map((n) => ({ ...n, read: true, readAt: n.readAt || nowIso })),
+    }))
+    try {
+      const res = await api.markAllNotificationsRead()
+      return res
+    } catch {
+      return null
+    }
+  }, [])
+
   const addRequest = useCallback(
     async (req) => {
       const res = await api.createRequest(req)
-      await Promise.allSettled([refreshMe(), refreshSupervisor()])
+      const tasks = [refreshMe()]
+      if (isSupervisorRole(roleRef.current)) {
+        tasks.push(refreshSupervisor(roleRef.current))
+      }
+      await Promise.allSettled(tasks)
       showToast('Request sent to your supervisor')
       return res
     },
@@ -518,7 +926,11 @@ export function StoreProvider({ children }) {
   const withdrawRequest = useCallback(
     async (id) => {
       const res = await api.withdrawRequest(id)
-      await Promise.allSettled([refreshMe(), refreshSupervisor()])
+      const tasks = [refreshMe()]
+      if (isSupervisorRole(roleRef.current)) {
+        tasks.push(refreshSupervisor(roleRef.current))
+      }
+      await Promise.allSettled(tasks)
       showToast('Request withdrawn')
       return res
     },
@@ -528,7 +940,11 @@ export function StoreProvider({ children }) {
   const requestDeviceRemoval = useCallback(
     async (reason = '') => {
       const res = await api.requestDeviceRemoval(reason)
-      await Promise.allSettled([refreshMe(), refreshSupervisor()])
+      const tasks = [refreshMe()]
+      if (isSupervisorRole(roleRef.current)) {
+        tasks.push(refreshSupervisor(roleRef.current))
+      }
+      await Promise.allSettled(tasks)
       showToast('Removal request sent to your supervisor')
       return res
     },
@@ -563,6 +979,16 @@ export function StoreProvider({ children }) {
     [refreshSupervisor, refreshMe, showToast],
   )
 
+  const overrideSchedule = useCallback(
+    async (personId, payload) => {
+      const res = await api.overrideSchedule(personId, payload)
+      await Promise.allSettled([refreshSupervisor(), refreshMe()])
+      showToast('Schedule overridden')
+      return res
+    },
+    [refreshSupervisor, refreshMe, showToast],
+  )
+
   const rotateDisplay = useCallback(
     async (site) => {
       const res = await api.rotateDisplay(site)
@@ -582,15 +1008,20 @@ export function StoreProvider({ children }) {
       /* proceed with local reset even if server unreachable */
     }
     clearAuthToken()
+    authedRef.current = false
+    roleRef.current = 'internee'
+    offlineQueueRef.current = []
+    persistOfflineQueue([])
     setState((s) => ({
       ...createInitialState(),
+      offlineQueue: [],
       clock: 'morning',
       authConfig: s.authConfig,
     }))
     showToast('Demo reset')
   }, [showToast])
 
-  /* ---------------- Derived Stats ---------------- */
+  /* ---------------- Derived Stats & Windows ---------------- */
 
   const stats = useMemo(() => {
     const todayISO = isoDate(now)
@@ -621,12 +1052,33 @@ export function StoreProvider({ children }) {
     }
   }, [state.records, state.days, now])
 
+  const windowConfig = useMemo(() => {
+    const cfg = state.systemConfig || DEFAULT_SYSTEM_CONFIG
+    const checkoutOpen = cfg.checkoutOpen || cfg.checkout || WINDOW.checkoutOpen
+    return {
+      open: cfg.checkinOpen || cfg.open || WINDOW.open,
+      close: cfg.checkinClose || cfg.close || WINDOW.close,
+      lateAfter: cfg.lateAfter || WINDOW.lateAfter,
+      checkout: checkoutOpen,
+      checkoutOpen,
+      sessionClose: cfg.sessionClose || WINDOW.sessionClose,
+    }
+  }, [state.systemConfig])
+
+  const unreadCount = useMemo(
+    () => state.notifications.filter((n) => !n.read && !n.readAt).length,
+    [state.notifications],
+  )
+
   const todayRecord = state.records.find((r) => r.date === isoDate(now))
   const hoursToday = todayRecord ? durationLabel(todayRecord.in, todayRecord.out) : null
 
-  const canCheckIn = nowMin >= minutesOf(WINDOW.open) && nowMin <= minutesOf(WINDOW.close)
-  const canCheckOut = nowMin >= minutesOf(WINDOW.checkout)
-  const isLateNow = nowMin > minutesOf(WINDOW.lateAfter)
+  const canCheckIn =
+    nowMin >= minutesOf(windowConfig.open) && nowMin <= minutesOf(windowConfig.close)
+  const canCheckOut =
+    nowMin >= minutesOf(windowConfig.checkoutOpen) &&
+    nowMin <= minutesOf(windowConfig.sessionClose)
+  const isLateNow = nowMin > minutesOf(windowConfig.lateAfter)
 
   const value = {
     state,
@@ -636,6 +1088,8 @@ export function StoreProvider({ children }) {
     now,
     nowMin,
     stats,
+    windowConfig,
+    unreadCount,
     todayRecord,
     hoursToday,
     canCheckIn,
@@ -652,8 +1106,16 @@ export function StoreProvider({ children }) {
     checkIn,
     checkOut,
     resetCheckIn,
+    enqueueOfflineScan,
+    syncOfflineQueue,
     saveDays,
     completeOnboarding,
+    updateProfile,
+    submitSatisfaction,
+    overrideSchedule,
+    refreshNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
     addRequest,
     withdrawRequest,
     requestDeviceRemoval,

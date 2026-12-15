@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Avatar, Badge, Button, Field, PageHead, Sheet } from '../../components/ui.jsx'
+import { Avatar, Badge, Button, Empty, Field, PageHead, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { SupervisorShell } from './Roster.jsx'
-import { Decision } from './Decision.jsx'
+import { Decision, formatFlagLabel, normalizeFlags } from './Decision.jsx'
 import { navigate } from '../../router.jsx'
-import { DAY_LONG, minutesOf, pad2 } from '../../data/seed.js'
-import { daysInMonth, firstWeekdayIndex, iso, monthLabel } from '../../lib/format.js'
+import { DAY_LONG, DAY_NAMES, dayIndex, minutesOf, pad2 } from '../../data/seed.js'
+import { daysInMonth, firstWeekdayIndex, iso, monthLabel, parseISO } from '../../lib/format.js'
 import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
@@ -30,9 +30,26 @@ function initialsFor(name) {
     .toUpperCase()
 }
 
+function normStatus(s) {
+  return String(s || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function complianceBadge(state) {
+  const s = String(state || '').toLowerCase()
+  if (s === 'compliant') return { status: 'present', label: 'Compliant' }
+  if (s === 'at_risk' || s === 'at risk') return { status: 'late', label: 'At risk' }
+  if (s === 'excused') return { status: 'excused', label: 'Excused' }
+  return { status: 'absent', label: 'Shortfall' }
+}
+
 export function Person({ id }) {
   const store = useStore()
   const { now, decisions = [] } = store
+  const profile = store.profile || store.user || {}
+  const role = profile.role || store.role || 'supervisor'
+  const isAuditor = role === 'auditor'
+  const canBackdateOver7Days = role === 'programme_admin' || role === 'admin'
+
   const rosterPerson = store.roster.find((p) => p.id === id)
 
   const [detail, setDetail] = useState(null)
@@ -40,6 +57,13 @@ export function Person({ id }) {
   const [resolution, setResolution] = useState(null)
   const [manualOpen, setManualOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+
+  // Override schedule sheet state
+  const [overrideOpen, setOverrideOpen] = useState(false)
+  const [overrideDays, setOverrideDays] = useState(['Mon', 'Thu'])
+  const [overrideReason, setOverrideReason] = useState('')
+  const [overrideError, setOverrideError] = useState('')
+  const [savingOverride, setSavingOverride] = useState(false)
 
   // Manual entry form state
   const [entryDate, setEntryDate] = useState(() => iso(now))
@@ -90,6 +114,9 @@ export function Person({ id }) {
     return {
       ...rosterPerson,
       ...base,
+      phone: base?.phone || detail?.user?.phone || rosterPerson?.phone || '',
+      studentRef: base?.studentRef || detail?.user?.studentRef || rosterPerson?.studentRef || '',
+      cohort: base?.cohort || detail?.user?.cohort || rosterPerson?.cohort || '',
       initials: base?.initials || rosterPerson?.initials || initialsFor(base?.name || rosterPerson?.name),
     }
   }, [detail, rosterPerson])
@@ -113,21 +140,24 @@ export function Person({ id }) {
 
     const out = []
     const todayISO = iso(now)
-    if (person) {
+    if (person && (person.in || records.some((r) => r.date === todayISO))) {
+      const todayRec = recordMap[todayISO]
       out.push({
         id: 'today',
         date: 'Today',
         label: person.in
           ? `Checked in ${person.in}${person.out ? ` – ${person.out}` : ''} · ${person.method || 'QR'}`
-          : 'No check-in recorded today',
-        status: person.status,
+          : `Status: ${person.status || todayRec?.status || 'Recorded'}`,
+        status: person.status || todayRec?.status,
+        riskScore: person.riskScore ?? todayRec?.riskScore,
+        flags: normalizeFlags(todayRec || person),
       })
     }
 
     const sortedRecords = [...records]
       .filter((r) => r.date !== todayISO)
       .sort((a, b) => (a.date > b.date ? -1 : 1))
-      .slice(0, 8)
+      .slice(0, 12)
 
     sortedRecords.forEach((r, i) => {
       out.push({
@@ -135,8 +165,10 @@ export function Person({ id }) {
         date: r.date,
         label: r.in
           ? `Checked in ${r.in}${r.out ? ` – ${r.out}` : ''} · ${r.method || 'QR'}`
-          : r.method || 'No check-in',
+          : r.method || (r.status ? `Marked ${r.status}` : 'No check-in'),
         status: r.status,
+        riskScore: r.riskScore,
+        flags: normalizeFlags(r),
       })
     })
 
@@ -148,45 +180,89 @@ export function Person({ id }) {
           date: d.at || d.timestamp || 'Session',
           label: `${d.approve ? 'Approved' : 'Rejected'} · ${d.reason}`,
           status: 'manual',
+          riskScore: d.riskScore,
+          flags: normalizeFlags(d),
         })
       })
 
-    if (out.length <= 1) {
-      out.push(
-        { id: 'prev-1', date: 'Yesterday', label: 'Checked in 07:56 · QR scan', status: 'present' },
-        { id: 'prev-2', date: person?.startedAt || '6 Oct', label: 'Joined · device approved', status: 'manual' },
-      )
-    }
-
     return out
-  }, [detail, person, records, decisions, id, now])
+  }, [detail, person, records, recordMap, decisions, id, now])
+
+  const days = useMemo(
+    () => (Array.isArray(person?.days) && person.days.length > 0 ? person.days : ['Mon', 'Thu']),
+    [person],
+  )
 
   const scheduleHistory = useMemo(() => {
     const list = detail?.scheduleHistory || detail?.scheduleVersions || person?.scheduleHistory
     if (Array.isArray(list) && list.length > 0) return list
-    const activeDays = person?.days || ['Mon', 'Thu']
     return [
       {
-        version: 'v2 (Current)',
-        effectiveFrom: person?.scheduleEffectiveFrom || '1 Dec 2026',
-        days: activeDays,
+        version: 'Current',
+        effectiveFrom: person?.scheduleEffectiveFrom || person?.startedAt || '—',
+        days,
         actor: person?.name || 'Internee',
-        reason: 'Updated weekly attendance days (2 days minimum)',
-      },
-      {
-        version: 'v1',
-        effectiveFrom: person?.startedAt || '6 Oct 2026',
-        days: ['Mon', 'Tue', 'Thu'],
-        actor: 'Onboarding',
-        reason: 'Initial programme schedule',
+        reason: 'Active weekly schedule',
       },
     ]
-  }, [detail, person])
+  }, [detail, person, days])
+
+  const weeklyCompliance = useMemo(() => {
+    const serverWc = detail?.weeklyCompliance
+    const todayISO = iso(now)
+    const monday = new Date(now)
+    monday.setHours(0, 0, 0, 0)
+    monday.setDate(now.getDate() - dayIndex(now))
+
+    let attended = 0
+    let excused = 0
+    let remainingCommitted = 0
+
+    const weekDays = DAY_NAMES.map((dayName, idx) => {
+      const d = new Date(monday)
+      d.setDate(monday.getDate() + idx)
+      const dateStr = iso(d)
+      const rec = recordMap[dateStr]
+      const committed = days.includes(dayName)
+      const st = normStatus(rec?.status || (dateStr === todayISO && person?.in ? person.status : ''))
+      const isAttended = ['present', 'late', 'manual', 'half_day'].includes(st)
+      const isExcused = st === 'excused'
+      if (isAttended) attended++
+      else if (isExcused) excused++
+      else if (committed && dateStr >= todayISO) remainingCommitted++
+      return {
+        day: dayName,
+        date: dateStr,
+        committed,
+        status: st || null,
+        isFuture: dateStr > todayISO,
+      }
+    })
+
+    const committedCount = serverWc?.committed ?? days.length
+    const finalAttended = serverWc?.attended ?? attended
+    const finalExcused = serverWc?.excused ?? excused
+    const effective = finalAttended + finalExcused
+    let state = serverWc?.state || serverWc?.status
+    if (!state) {
+      if (effective >= committedCount) state = 'compliant'
+      else if (effective + remainingCommitted >= committedCount) state = 'at_risk'
+      else state = 'shortfall'
+    }
+
+    return {
+      committed: committedCount,
+      attended: finalAttended,
+      excused: finalExcused,
+      state,
+      weekDays,
+    }
+  }, [detail, now, recordMap, days, person])
 
   const totalHoursLabel = useMemo(() => {
-    if (detail?.hoursLabel) return detail.hoursLabel
+    if (detail?.hoursLabel || detail?.hoursThisMonth) return detail.hoursLabel || detail.hoursThisMonth
     if (person?.hours) return person.hours
-    if (records.length === 0) return '48 h 12 m'
+    if (records.length === 0) return '0 h 00 m'
     let totalMins = 0
     records.forEach((r) => {
       if (r.in && r.out) {
@@ -197,6 +273,15 @@ export function Person({ id }) {
     })
     return `${Math.floor(totalMins / 60)} h ${pad2(totalMins % 60)} m`
   }, [detail, person, records])
+
+  const daysOld = useMemo(() => {
+    if (!entryDate || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) return 0
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const target = parseISO(entryDate)
+    return Math.floor((todayMidnight - target) / 86400000)
+  }, [entryDate, now])
+
+  const isOver7DaysBlocked = daysOld > 7 && !canBackdateOver7Days
 
   if (!person && loading) {
     return (
@@ -224,7 +309,6 @@ export function Person({ id }) {
   }
 
   const queueItem = store.queue.find((q) => q.personId === person.id)
-  const days = person.days || ['Mon', 'Thu']
   const year = now.getFullYear()
   const monthIdx = now.getMonth()
   const totalDays = daysInMonth(year, monthIdx)
@@ -233,14 +317,19 @@ export function Person({ id }) {
 
   const deviceLabel =
     typeof person.device === 'string'
-      ? person.device
-      : person.device?.model || person.device?.name || 'Pixel 7a'
+      ? person.device || 'No device registered'
+      : person.device?.model || person.device?.name || 'No device registered'
   const deviceStatus =
     typeof person.device === 'object' && person.device?.status
       ? person.device.status
-      : 'Approved'
+      : person.deviceApproved === false
+        ? 'Pending'
+        : person.device
+          ? 'Approved'
+          : 'Unregistered'
 
   const openManualModal = () => {
+    if (isAuditor) return
     setEntryDate(iso(now))
     setEntryStatus(person.status === 'absent' ? 'present' : person.status || 'present')
     setInTime(person.in || '08:00')
@@ -251,17 +340,74 @@ export function Person({ id }) {
     setManualOpen(true)
   }
 
+  const openOverrideModal = () => {
+    if (isAuditor) return
+    setOverrideDays([...days])
+    setOverrideReason('')
+    setOverrideError('')
+    setOverrideOpen(true)
+  }
+
+  const toggleOverrideDay = (day) => {
+    setOverrideDays((cur) =>
+      cur.includes(day)
+        ? cur.filter((d) => d !== day)
+        : [...cur, day].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b)),
+    )
+    setOverrideError('')
+  }
+
+  const submitScheduleOverride = async () => {
+    if (isAuditor || savingOverride) return
+    if (overrideDays.length < 2) {
+      setOverrideError('Select at least 2 attendance days.')
+      return
+    }
+    if (!overrideReason.trim()) {
+      setOverrideError('Reason is required for supervisor schedule overrides.')
+      return
+    }
+    setSavingOverride(true)
+    setOverrideError('')
+    const payload = { days: overrideDays, reason: overrideReason.trim() }
+    try {
+      if (store.overrideSchedule) {
+        await store.overrideSchedule(person.id, payload)
+      } else if (api?.overrideSchedule) {
+        await api.overrideSchedule(person.id, payload)
+        store.showToast('Schedule overridden')
+      } else {
+        await api.request(`/api/supervisor/interns/${encodeURIComponent(person.id)}/schedule-override`, {
+          method: 'POST',
+          body: payload,
+        })
+        store.showToast('Schedule overridden')
+      }
+      setOverrideOpen(false)
+      await Promise.allSettled([loadIntern(), store.refreshSupervisor?.()])
+    } catch (err) {
+      setOverrideError(err?.message || 'Could not override schedule.')
+    } finally {
+      setSavingOverride(false)
+    }
+  }
+
   const submitManualEntry = async () => {
+    if (isAuditor) return
     if (!entryDate) {
       setEntryError('Select a date for this entry.')
       return
     }
-    if (!entryReason) {
-      setEntryError('Choose a reason for the audit log.')
+    if (isOver7DaysBlocked) {
+      setEntryError('Entries older than 7 days require Programme Admin privileges.')
       return
     }
-    if ((entryStatus === 'present' || entryStatus === 'late') && !inTime) {
-      setEntryError('Enter a check-in time for Present or Late entries.')
+    if (!entryReason) {
+      setEntryError('Reason is required for the audit log.')
+      return
+    }
+    if ((entryStatus === 'present' || entryStatus === 'late' || entryStatus === 'half_day') && !inTime) {
+      setEntryError('Enter a check-in time for Present, Late, or Half-day entries.')
       return
     }
 
@@ -282,6 +428,9 @@ export function Person({ id }) {
       } else if (api?.manualEntry) {
         await api.manualEntry(person.id, payload)
         store.showToast('Manual entry saved')
+      } else if (api?.createManualEntry) {
+        await api.createManualEntry(person.id, payload)
+        store.showToast('Manual entry saved')
       } else {
         store.showToast('Manual entry saved')
       }
@@ -294,13 +443,15 @@ export function Person({ id }) {
     }
   }
 
+  const compMeta = complianceBadge(weeklyCompliance.state)
+
   return (
     <SupervisorShell queueCount={store.queue.length}>
       <button className="text-btn mb-16" onClick={() => navigate('/supervisor/roster')}>
         ← Roster
       </button>
 
-      <div className="page-head" style={{ alignItems: 'center' }}>
+      <div className="page-head" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <div className="row row-16">
           <Avatar initials={person.initials} size={40} tone="slate" />
           <div>
@@ -308,21 +459,86 @@ export function Person({ id }) {
               {person.name}
             </h1>
             <div className="page-head__meta">
-              {person.programme} · {person.campus || 'Lagos Main'} · started {person.startedAt || '6 Oct 2026'}
+              {person.programme} · {person.campus || 'Lagos Main'} · started {person.startedAt || '—'}
+            </div>
+            <div className="row row-12 mt-4" style={{ flexWrap: 'wrap' }}>
+              <span className="caption muted">
+                Ref: <strong className="mono">{person.studentRef || '—'}</strong>
+              </span>
+              <span className="caption muted">
+                Cohort: <strong>{person.cohort || '—'}</strong>
+              </span>
+              <span className="caption muted">
+                Phone: <strong className="mono">{person.phone || '—'}</strong>
+              </span>
             </div>
           </div>
         </div>
-        <div className="row row-8">
+        <div className="row row-8" style={{ flexWrap: 'wrap' }}>
           <Badge status={person.status} />
-          <Button variant="secondary" onClick={openManualModal}>
-            <Icon name="pen" size={16} />
-            Manual entry
-          </Button>
+          {!isAuditor && (
+            <>
+              <Button variant="secondary" onClick={openOverrideModal}>
+                <Icon name="calendar" size={16} />
+                Override schedule
+              </Button>
+              <Button variant="secondary" onClick={openManualModal}>
+                <Icon name="pen" size={16} />
+                Manual entry
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
       <div className="roster-grid">
         <div className="stack stack-16">
+          <div className="card">
+            <div className="row between mb-16" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <span className="eyebrow">Weekly compliance (Mon–Sun)</span>
+                <div className="caption muted mt-4">
+                  Committed {weeklyCompliance.committed} days · Attended {weeklyCompliance.attended} · Excused{' '}
+                  {weeklyCompliance.excused}
+                </div>
+              </div>
+              <Badge status={compMeta.status}>{compMeta.label}</Badge>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
+              {weeklyCompliance.weekDays.map((wd) => (
+                <div
+                  key={wd.day}
+                  className="card card--flat"
+                  style={{
+                    padding: '8px 6px',
+                    textAlign: 'center',
+                    borderColor: wd.committed ? 'var(--teal-600)' : 'var(--line)',
+                    background: wd.committed ? '#fff' : 'var(--paper)',
+                  }}
+                >
+                  <div className="caption strong">{wd.day}</div>
+                  <div className="caption dim mono" style={{ fontSize: 10 }}>
+                    {wd.date.slice(5)}
+                  </div>
+                  <div className="row mt-4" style={{ justifyContent: 'center', minHeight: 16 }}>
+                    {wd.status ? (
+                      <span
+                        className={`dot dot--${wd.status === 'manual' || wd.status === 'half_day' ? 'present' : wd.status}`}
+                        title={wd.status}
+                      />
+                    ) : wd.committed ? (
+                      <span className="caption dim" style={{ fontSize: 10 }}>
+                        {wd.isFuture ? 'Due' : '—'}
+                      </span>
+                    ) : (
+                      <span className="caption dim" style={{ fontSize: 10 }}>Off</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div className="card">
             <div className="row between mb-16">
               <span className="eyebrow">This month</span>
@@ -341,13 +557,9 @@ export function Person({ id }) {
                 const day = i + 1
                 const dateKey = `${year}-${pad2(monthIdx + 1)}-${pad2(day)}`
                 const rec = recordMap[dateKey]
-                let status = rec?.status || null
-                if (!status && records.length === 0) {
-                  if (day === todayDay) status = person.status
-                  else if (day < todayDay) {
-                    status = day % 11 === 0 ? 'absent' : day % 7 === 0 ? 'late' : 'present'
-                  }
-                }
+                const status = rec?.status || null
+                const dotStatus =
+                  status === 'manual' || status === 'half_day' || status === 'half-day' ? 'present' : status
                 const title = rec
                   ? `${dateKey}: ${rec.status}${rec.in ? ` (${rec.in}–${rec.out || '…'})` : ''}`
                   : dateKey
@@ -362,7 +574,7 @@ export function Person({ id }) {
                     style={{ fontSize: 12 }}
                   >
                     {day}
-                    {status && <span className={`dot dot--${status}`} />}
+                    {dotStatus && <span className={`dot dot--${dotStatus}`} />}
                   </div>
                 )
               })}
@@ -380,19 +592,49 @@ export function Person({ id }) {
               <span className="eyebrow">Events</span>
               {loading && <span className="caption muted">Syncing…</span>}
             </div>
-            {events.map((ev, i) => (
-              <div className="list-row" key={ev.id || i}>
-                <span className="mono-sm muted" style={{ width: 96, flex: 'none' }}>
-                  {ev.date || ev.at || '—'}
-                </span>
-                <span className="grow body">{ev.label || ev.detail || ev.summary}</span>
-                {ev.status ? (
-                  <Badge status={ev.status} />
-                ) : (
-                  <span className="caption muted">{ev.type || 'Record'}</span>
-                )}
-              </div>
-            ))}
+            {events.length === 0 ? (
+              <Empty
+                icon="calendar"
+                title="No attendance events yet"
+                body="Check-ins, manual entries, and supervisor decisions for this internee will appear here."
+              />
+            ) : (
+              events.map((ev, i) => {
+                const evFlags = normalizeFlags(ev)
+                const evRisk = ev.riskScore != null ? Number(ev.riskScore) : null
+                return (
+                  <div className="list-row" key={ev.id || i} style={{ flexWrap: 'wrap' }}>
+                    <span className="mono-sm muted" style={{ width: 96, flex: 'none' }}>
+                      {ev.date || ev.at || '—'}
+                    </span>
+                    <div className="grow" style={{ minWidth: 180 }}>
+                      <div className="body">{ev.label || ev.detail || ev.summary}</div>
+                      {(evRisk > 0 || evFlags.length > 0) && (
+                        <div className="row row-8 mt-4" style={{ flexWrap: 'wrap' }}>
+                          {evRisk > 0 && (
+                            <span className={`badge ${evRisk >= 70 ? 'badge--absent' : 'badge--late'}`}>
+                              Risk {evRisk}
+                            </span>
+                          )}
+                          {evFlags.map((f) => (
+                            <span key={f} className="badge badge--manual">
+                              {formatFlagLabel(f)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {ev.status ? (
+                      <Badge status={ev.status === 'half_day' ? 'late' : ev.status}>
+                        {ev.status === 'half_day' ? 'Half-day' : undefined}
+                      </Badge>
+                    ) : (
+                      <span className="caption muted">{ev.type || 'Record'}</span>
+                    )}
+                  </div>
+                )
+              })
+            )}
           </div>
         </div>
 
@@ -401,11 +643,36 @@ export function Person({ id }) {
             <div className="eyebrow mb-8">Schedule</div>
             <div className="body strong">{days.map((d) => DAY_LONG[d] || d).join(', ')}</div>
             <div className="caption muted mt-4">
-              Effective {person.scheduleEffectiveFrom || '1 Dec 2026'} · {days.length} days minimum
+              Effective {person.scheduleEffectiveFrom || person.startedAt || '—'} · {days.length} days minimum
             </div>
-            <button className="text-btn mt-12" onClick={() => setHistoryOpen(true)}>
-              Version history
-            </button>
+            <div className="row row-8 mt-12">
+              <button className="text-btn" onClick={() => setHistoryOpen(true)}>
+                Version history
+              </button>
+              {!isAuditor && (
+                <button className="text-btn" onClick={openOverrideModal}>
+                  Override schedule
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="card card--flat">
+            <div className="eyebrow mb-8">Profile &amp; Contact</div>
+            <dl className="detail-list">
+              <div>
+                <dt>Student ref</dt>
+                <dd className="mono">{person.studentRef || '—'}</dd>
+              </div>
+              <div>
+                <dt>Cohort</dt>
+                <dd>{person.cohort || '—'}</dd>
+              </div>
+              <div>
+                <dt>Phone</dt>
+                <dd className="mono">{person.phone || '—'}</dd>
+              </div>
+            </dl>
           </div>
 
           <div className="card card--flat">
@@ -415,7 +682,7 @@ export function Person({ id }) {
               <span className="body">{deviceLabel}</span>
             </div>
             <div className="caption muted mt-4">
-              {deviceStatus} · {person.deviceLastUsed || 'last used today'}
+              {deviceStatus} · {person.deviceLastUsed || 'no recent scan'}
             </div>
           </div>
 
@@ -426,9 +693,11 @@ export function Person({ id }) {
               </div>
               <div className="body strong">{queueItem.issue}</div>
               <div className="caption muted">{queueItem.requested}</div>
-              <Button variant="secondary" onClick={() => setResolution(queueItem)}>
-                Review
-              </Button>
+              {!isAuditor && (
+                <Button variant="secondary" onClick={() => setResolution(queueItem)}>
+                  Review
+                </Button>
+              )}
             </div>
           ) : (
             <div className="card card--flat">
@@ -445,7 +714,7 @@ export function Person({ id }) {
         </aside>
       </div>
 
-      {manualOpen && (
+      {manualOpen && !isAuditor && (
         <Sheet
           title={`Manual entry · ${person.name}`}
           onClose={() => setManualOpen(false)}
@@ -454,7 +723,11 @@ export function Person({ id }) {
               <Button variant="ghost" onClick={() => setManualOpen(false)}>
                 Cancel
               </Button>
-              <Button onClick={submitManualEntry} loading={savingEntry}>
+              <Button
+                onClick={submitManualEntry}
+                loading={savingEntry}
+                disabled={isOver7DaysBlocked}
+              >
                 Save entry
               </Button>
             </>
@@ -469,7 +742,11 @@ export function Person({ id }) {
                     type="date"
                     className="input mono"
                     value={entryDate}
-                    onChange={(e) => setEntryDate(e.target.value)}
+                    max={iso(now)}
+                    onChange={(e) => {
+                      setEntryDate(e.target.value)
+                      setEntryError('')
+                    }}
                   />
                 </Field>
               </div>
@@ -483,6 +760,7 @@ export function Person({ id }) {
                   >
                     <option value="present">Present</option>
                     <option value="late">Late</option>
+                    <option value="half_day">Half-day</option>
                     <option value="absent">Absent</option>
                     <option value="excused">Excused</option>
                   </select>
@@ -490,7 +768,25 @@ export function Person({ id }) {
               </div>
             </div>
 
-            {(entryStatus === 'present' || entryStatus === 'late') && (
+            {isOver7DaysBlocked && (
+              <div className="inline-note inline-note--error" role="alert">
+                <Icon name="lock" size={16} />
+                <span>
+                  This date is {daysOld} days old. Manual entries older than 7 days are blocked for your role and require a Programme Admin.
+                </span>
+              </div>
+            )}
+
+            {daysOld > 7 && canBackdateOver7Days && (
+              <div className="inline-note inline-note--warn">
+                <Icon name="alert" size={16} />
+                <span>
+                  Backdating {daysOld} days (&gt;7 days) using Programme Admin override privileges.
+                </span>
+              </div>
+            )}
+
+            {(entryStatus === 'present' || entryStatus === 'late' || entryStatus === 'half_day') && (
               <div className="row row-12" style={{ alignItems: 'flex-start' }}>
                 <div className="grow">
                   <Field label="Check-in time" id="manual-in">
@@ -517,7 +813,7 @@ export function Person({ id }) {
               </div>
             )}
 
-            <Field label="Reason" id="manual-reason" error={entryError}>
+            <Field label="Reason (required)" id="manual-reason" error={entryError}>
               <select
                 id="manual-reason"
                 className="select"
@@ -544,6 +840,77 @@ export function Person({ id }) {
                 value={entryNote}
                 placeholder="Context for the audit trail."
                 onChange={(e) => setEntryNote(e.target.value)}
+              />
+            </Field>
+          </div>
+        </Sheet>
+      )}
+
+      {overrideOpen && !isAuditor && (
+        <Sheet
+          title={`Override schedule · ${person.name}`}
+          onClose={() => setOverrideOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setOverrideOpen(false)} disabled={savingOverride}>
+                Cancel
+              </Button>
+              <Button
+                onClick={submitScheduleOverride}
+                loading={savingOverride}
+                disabled={overrideDays.length < 2}
+              >
+                Save override
+              </Button>
+            </>
+          }
+        >
+          <div className="stack stack-16">
+            <div className="field">
+              <span className="field__label">Committed weekdays (minimum 2)</span>
+              <div className="stack stack-8">
+                {DAY_NAMES.map((day) => {
+                  const on = overrideDays.includes(day)
+                  const closed = day === 'Sun'
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      className={'check-row' + (on ? ' is-on' : '')}
+                      style={{ height: 44 }}
+                      disabled={closed}
+                      onClick={() => !closed && toggleOverrideDay(day)}
+                      aria-pressed={on}
+                    >
+                      <span className="check-box" aria-hidden="true">
+                        {on && <Icon name="check" size={14} strokeWidth={2.5} />}
+                      </span>
+                      <span className="body grow" style={{ fontWeight: 500 }}>
+                        {DAY_LONG[day]}
+                      </span>
+                      {closed && <span className="caption dim">Closed</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <Field
+              label="Override reason (required)"
+              id="override-reason"
+              error={overrideError}
+              hint="Logged in schedule version history and audit trail (§9.1–§9.3)."
+            >
+              <textarea
+                id="override-reason"
+                className="textarea"
+                maxLength={200}
+                value={overrideReason}
+                placeholder="e.g. Academic timetable change or supervisor-approved shift"
+                onChange={(e) => {
+                  setOverrideReason(e.target.value)
+                  setOverrideError('')
+                }}
               />
             </Field>
           </div>

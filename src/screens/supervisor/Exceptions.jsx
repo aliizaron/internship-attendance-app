@@ -3,36 +3,94 @@ import { Avatar, Badge, Button, Empty, PageHead } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { SupervisorShell } from './Roster.jsx'
-import { Decision } from './Decision.jsx'
+import { Decision, formatFlagLabel, normalizeFlags } from './Decision.jsx'
 
-const FILTERS = ['All', 'Missing check-out', 'New device', 'Late', 'Leave', 'Wrong time']
+const FILTERS = [
+  'All',
+  'Held / Risk',
+  'Schedule proposal',
+  'Missing check-out',
+  'New device',
+  'Late',
+  'Leave',
+  'Wrong time',
+]
 
 function matchesFilter(item, filter) {
   if (filter === 'All') return true
   const issue = (item.issue || '').toLowerCase()
-  const type = (item.type || '').toLowerCase()
+  const type = (item.type || item.category || item.requestType || '').toLowerCase()
+  const flags = normalizeFlags(item).map((f) => String(f).toLowerCase())
   const key = filter.toLowerCase()
+
+  if (key === 'held / risk') {
+    return (
+      Boolean(item.held) ||
+      Number(item.riskScore || 0) > 0 ||
+      flags.length > 0 ||
+      issue.includes('held') ||
+      issue.includes('risk') ||
+      type.includes('held') ||
+      type.includes('risk')
+    )
+  }
+  if (key === 'schedule proposal') {
+    return issue.includes('schedule') || issue.includes('proposal') || type.includes('schedule') || type.includes('proposal')
+  }
   if (key === 'missing check-out') return issue.includes('missing check') || type.includes('missing')
-  if (key === 'new device') return issue.includes('device') || type.includes('device')
+  if (key === 'new device') return issue.includes('device') || type.includes('device') || flags.some((f) => f.includes('device'))
   if (key === 'late') return issue.startsWith('late') || type === 'late'
   if (key === 'leave') return issue.includes('leave') || type === 'leave'
   if (key === 'wrong time') return issue.includes('wrong time') || type.includes('wrong')
   return issue.startsWith(key)
 }
 
+function quickApproveReason(item) {
+  const hay = `${item.issue || ''} ${item.type || ''} ${item.requestType || ''}`.toLowerCase()
+  if (hay.includes('device')) return 'Device confirmed'
+  if (hay.includes('schedule') || hay.includes('proposal')) return 'Schedule meets minimum days'
+  if (hay.includes('leave')) return 'Approved medical or personal leave'
+  return 'Verified with the internee'
+}
+
+function quickRejectReason(item) {
+  const flags = normalizeFlags(item).map((f) => String(f).toLowerCase())
+  if (flags.some((f) => f.includes('shared') || f.includes('fraud'))) {
+    return 'Suspected device sharing / fraud'
+  }
+  return 'Reason does not match the record'
+}
+
 export function Exceptions() {
   const store = useStore()
   const { queue = [], decisions = [] } = store
+  const role = store.profile?.role || store.user?.role || store.role || 'supervisor'
+  const isAuditor = role === 'auditor'
+
   const [view, setView] = useState('pending')
   const [filter, setFilter] = useState('All')
   const [resolution, setResolution] = useState(null)
+  const [busyId, setBusyId] = useState(null)
 
   const rows = useMemo(
     () => queue.filter((q) => matchesFilter(q, filter)),
     [queue, filter],
   )
 
-  const sortedDecisions = useMemo(() => [...decisions].reverse(), [decisions])
+  const sortedDecisions = decisions
+
+  const handleQuickDecide = async (item, approve) => {
+    if (isAuditor || busyId) return
+    setBusyId(item.id)
+    try {
+      const reason = approve ? quickApproveReason(item) : quickRejectReason(item)
+      await store.decide(item.id, approve, reason, 'Quick decision from Exceptions queue')
+    } catch (err) {
+      store.showToast?.(err?.message || 'Could not save quick decision')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   return (
     <SupervisorShell queueCount={queue.length}>
@@ -90,29 +148,85 @@ export function Exceptions() {
             </div>
           ) : (
             <div className="stack stack-12">
-              {rows.map((q) => (
-                <div className="card card--flat" key={q.id}>
-                  <div className="row row-12" style={{ alignItems: 'flex-start' }}>
-                    <Avatar initials={q.initials || 'IN'} size={32} tone="amber" />
-                    <div className="grow">
-                      <div className="row row-8" style={{ flexWrap: 'wrap' }}>
-                        <span className="strong">{q.name}</span>
-                        <Badge status="held">{q.issue}</Badge>
-                        {q.campus && <span className="caption muted">{q.campus}</span>}
+              {rows.map((q) => {
+                const flags = normalizeFlags(q)
+                const riskScore = q.riskScore != null ? Number(q.riskScore) : null
+                const isBusy = busyId === q.id
+                return (
+                  <div className="card card--flat" key={q.id}>
+                    <div className="row row-12" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                      <Avatar initials={q.initials || 'IN'} size={32} tone="amber" />
+                      <div className="grow" style={{ minWidth: 220 }}>
+                        <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+                          <span className="strong">{q.name}</span>
+                          <Badge status="held">{q.issue}</Badge>
+                          {riskScore != null && riskScore > 0 && (
+                            <span
+                              className={`badge ${riskScore >= 70 ? 'badge--absent' : 'badge--late'}`}
+                              title="Risk score"
+                            >
+                              Risk {riskScore}
+                            </span>
+                          )}
+                          {flags.map((f) => (
+                            <span key={f} className="badge badge--manual">
+                              {formatFlagLabel(f)}
+                            </span>
+                          ))}
+                          {q.campus && <span className="caption muted">{q.campus}</span>}
+                        </div>
+                        <div className="caption muted mono mt-4">{q.requested}</div>
+                        {q.reason && (
+                          <p className="body mt-8" style={{ fontSize: 14 }}>
+                            “{q.reason}”
+                          </p>
+                        )}
                       </div>
-                      <div className="caption muted mono mt-4">{q.requested}</div>
-                      {q.reason && (
-                        <p className="body mt-8" style={{ fontSize: 14 }}>
-                          “{q.reason}”
-                        </p>
-                      )}
+                      <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+                        {!isAuditor ? (
+                          <>
+                            <Button
+                              variant="primary"
+                              onClick={() => handleQuickDecide(q, true)}
+                              loading={isBusy}
+                              disabled={Boolean(busyId && !isBusy)}
+                              style={{ height: 36, fontSize: 13, padding: '0 12px' }}
+                            >
+                              <Icon name="check" size={14} />
+                              Approve
+                            </Button>
+                            <Button
+                              variant="danger"
+                              onClick={() => handleQuickDecide(q, false)}
+                              disabled={Boolean(busyId)}
+                              style={{ height: 36, fontSize: 13, padding: '0 12px' }}
+                            >
+                              <Icon name="x" size={14} />
+                              Reject
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              onClick={() => setResolution(q)}
+                              disabled={Boolean(busyId)}
+                              style={{ height: 36, fontSize: 13 }}
+                            >
+                              Review
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            onClick={() => setResolution(q)}
+                            style={{ height: 36, fontSize: 13 }}
+                          >
+                            Inspect
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                    <Button variant="secondary" onClick={() => setResolution(q)} style={{ height: 36, fontSize: 13 }}>
-                      Review
-                    </Button>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
@@ -184,8 +298,8 @@ export function Exceptions() {
         <Decision
           item={resolution}
           onClose={() => setResolution(null)}
-          onDone={(approve, reason, note, correctedTime) => {
-            store.decide(resolution.id, approve, reason, note, correctedTime)
+          onDone={async (approve, reason, note, correctedTime) => {
+            await store.decide(resolution.id, approve, reason, note, correctedTime)
             setResolution(null)
           }}
         />

@@ -3,6 +3,11 @@ import crypto from 'node:crypto'
 const DEFAULT_JWT_SECRET = 'ias-dev-jwt-secret-change-in-production'
 const OTP_TTL_MS = 10 * 60 * 1000
 const OTP_MAX_ATTEMPTS = 5
+const OTP_RATE_WINDOW_MS = 60 * 60 * 1000
+const OTP_LOCKOUT_MS = 30 * 60 * 1000
+const SCAN_RATE_WINDOW_MS = 60 * 60 * 1000
+const SCAN_RATE_MAX_PER_HOUR = 10
+
 export const DEMO_OTP_CODE = '482913'
 
 function getJwtSecret() {
@@ -34,6 +39,7 @@ export function signJwt(user, expiresInSeconds = 60 * 60 * 24 * 7) {
       sub: user.id,
       email: user.email,
       role: user.role,
+      campusId: user.campusId || null,
       iat: now,
       exp: now + expiresInSeconds,
     }),
@@ -137,10 +143,100 @@ export async function verifyGoogleIdToken(credential) {
   return {
     sub: data.sub,
     email: normalizeEmail(data.email),
-    name: data.name || [data.given_name, data.family_name].filter(Boolean).join(' ') || data.email.split('@')[0],
+    name:
+      data.name ||
+      [data.given_name, data.family_name].filter(Boolean).join(' ') ||
+      data.email.split('@')[0],
     firstName: data.given_name || (data.name ? data.name.split(' ')[0] : null),
     picture: data.picture || null,
     emailVerified: true,
+  }
+}
+
+function getOtpRateEntry(db, email, nowMs) {
+  if (!db.rateLimits) db.rateLimits = { otp: {}, scan: {} }
+  if (!db.rateLimits.otp) db.rateLimits.otp = {}
+  const prev = db.rateLimits.otp[email] || { attempts: [], lockedUntil: null }
+  const attempts = (prev.attempts || []).filter((ts) => nowMs - ts < OTP_RATE_WINDOW_MS)
+  const lockedUntil = prev.lockedUntil && prev.lockedUntil > nowMs ? prev.lockedUntil : null
+  const entry = { attempts, lockedUntil }
+  db.rateLimits.otp[email] = entry
+  return entry
+}
+
+export function checkOtpRateLimit(db, rawEmail, nowMs = Date.now()) {
+  const email = normalizeEmail(rawEmail)
+  const entry = getOtpRateEntry(db, email, nowMs)
+  if (entry.lockedUntil && entry.lockedUntil > nowMs) {
+    const retryAfterSec = Math.max(1, Math.ceil((entry.lockedUntil - nowMs) / 1000))
+    return {
+      allowed: false,
+      lockedUntil: new Date(entry.lockedUntil).toISOString(),
+      retryAfterSec,
+      error: 'Too many OTP attempts. Locked for 30 minutes.',
+    }
+  }
+  if (entry.attempts.length >= OTP_MAX_ATTEMPTS) {
+    entry.lockedUntil = nowMs + OTP_LOCKOUT_MS
+    return {
+      allowed: false,
+      lockedUntil: new Date(entry.lockedUntil).toISOString(),
+      retryAfterSec: Math.ceil(OTP_LOCKOUT_MS / 1000),
+      error: 'Too many OTP attempts. Locked for 30 minutes.',
+    }
+  }
+  return {
+    allowed: true,
+    attemptsUsed: entry.attempts.length,
+    remaining: Math.max(0, OTP_MAX_ATTEMPTS - entry.attempts.length),
+  }
+}
+
+export function recordOtpAttempt(db, rawEmail, nowMs = Date.now()) {
+  const email = normalizeEmail(rawEmail)
+  const entry = getOtpRateEntry(db, email, nowMs)
+  entry.attempts.push(nowMs)
+  if (entry.attempts.length >= OTP_MAX_ATTEMPTS) {
+    entry.lockedUntil = nowMs + OTP_LOCKOUT_MS
+  }
+  return entry
+}
+
+export function clearOtpRateLimit(db, rawEmail) {
+  const email = normalizeEmail(rawEmail)
+  if (db.rateLimits?.otp?.[email]) {
+    delete db.rateLimits.otp[email]
+  }
+}
+
+export function checkAndRecordScanRateLimit(db, userId, nowMs = Date.now(), { bypass = false } = {}) {
+  if (bypass) {
+    return { allowed: true, attemptsLastHour: 0, attemptsLastMinute: 0, rapidRepeat: false }
+  }
+  if (!db.rateLimits) db.rateLimits = { otp: {}, scan: {} }
+  if (!db.rateLimits.scan) db.rateLimits.scan = {}
+
+  const recentHour = (db.rateLimits.scan[userId] || []).filter(
+    (ts) => nowMs - ts < SCAN_RATE_WINDOW_MS,
+  )
+  if (recentHour.length >= SCAN_RATE_MAX_PER_HOUR) {
+    db.rateLimits.scan[userId] = recentHour
+    return {
+      allowed: false,
+      status: 429,
+      attemptsLastHour: recentHour.length,
+      error: 'Too many scan attempts this hour (limit 10/hr). Please wait or ask your supervisor.',
+    }
+  }
+
+  recentHour.push(nowMs)
+  db.rateLimits.scan[userId] = recentHour
+  const attemptsLastMinute = recentHour.filter((ts) => nowMs - ts <= 60 * 1000).length
+  return {
+    allowed: true,
+    attemptsLastHour: recentHour.length,
+    attemptsLastMinute,
+    rapidRepeat: attemptsLastMinute > 3,
   }
 }
 
@@ -163,22 +259,36 @@ export function createOtpChallenge(db, rawEmail, nowMs = Date.now()) {
   }
 }
 
-export function verifyOtpChallenge(db, rawEmail, rawCode, { demoMode = isDemoMode(), nowMs = Date.now() } = {}) {
+export function verifyOtpChallenge(
+  db,
+  rawEmail,
+  rawCode,
+  { demoMode = isDemoMode(), nowMs = Date.now() } = {},
+) {
   const email = normalizeEmail(rawEmail)
   const code = String(rawCode || '').replace(/\s+/g, '')
   if (!db.otpChallenges) db.otpChallenges = {}
 
+  const rateStatus = checkOtpRateLimit(db, email, nowMs)
+  if (!rateStatus.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      attemptsLeft: 0,
+      lockedUntil: rateStatus.lockedUntil,
+      error: rateStatus.error,
+    }
+  }
+
   let challenge = db.otpChallenges[email]
 
-  // In demo mode, allow verifying with DEMO_OTP_CODE ('482913') directly even if request wasn't called first,
-  // unless an active challenge has already exceeded max attempts.
   if (demoMode && code === DEMO_OTP_CODE) {
     if (challenge && challenge.attempts >= (challenge.maxAttempts || OTP_MAX_ATTEMPTS)) {
       return {
         ok: false,
         status: 429,
         attemptsLeft: 0,
-        error: 'Too many incorrect attempts. Request a new code.',
+        error: 'Too many incorrect attempts. Locked for 30 minutes.',
       }
     }
     if (challenge && nowMs > challenge.expiresAt) {
@@ -191,11 +301,11 @@ export function verifyOtpChallenge(db, rawEmail, rawCode, { demoMode = isDemoMod
       }
     }
     delete db.otpChallenges[email]
+    clearOtpRateLimit(db, email)
     return { ok: true, email, usedDemoCode: true }
   }
 
   if (!challenge) {
-    // Track attempts even if no challenge was requested first so brute force is bounded
     challenge = {
       code: null,
       expiresAt: nowMs + OTP_TTL_MS,
@@ -208,11 +318,12 @@ export function verifyOtpChallenge(db, rawEmail, rawCode, { demoMode = isDemoMod
 
   const maxAttempts = challenge.maxAttempts || OTP_MAX_ATTEMPTS
   if (challenge.attempts >= maxAttempts) {
+    recordOtpAttempt(db, email, nowMs)
     return {
       ok: false,
       status: 429,
       attemptsLeft: 0,
-      error: 'Too many incorrect attempts. Request a new code.',
+      error: 'Too many incorrect attempts. Locked for 30 minutes.',
     }
   }
 
@@ -228,19 +339,22 @@ export function verifyOtpChallenge(db, rawEmail, rawCode, { demoMode = isDemoMod
 
   if (!challenge.code || !/^\d{6}$/.test(code) || !timingSafeEqualStr(code, challenge.code)) {
     challenge.attempts += 1
+    const rateEntry = recordOtpAttempt(db, email, nowMs)
     const left = Math.max(0, maxAttempts - challenge.attempts)
+    const locked = Boolean(rateEntry.lockedUntil && rateEntry.lockedUntil > nowMs)
     return {
       ok: false,
-      status: left === 0 ? 429 : 400,
+      status: locked || left === 0 ? 429 : 400,
       attemptsLeft: left,
       error:
-        left === 0
-          ? 'Too many incorrect attempts. Request a new code.'
+        locked || left === 0
+          ? 'Too many incorrect attempts. Locked for 30 minutes.'
           : `That code is incorrect. ${left} attempt${left === 1 ? '' : 's'} left.`,
     }
   }
 
   delete db.otpChallenges[email]
+  clearOtpRateLimit(db, email)
   return { ok: true, email, usedDemoCode: false }
 }
 

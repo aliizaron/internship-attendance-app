@@ -7,7 +7,7 @@ import { iso, parseISO, shortDate } from '../lib/format.js'
 
 const TYPES = [
   ['Correction', 'Fix a time that is wrong or missing'],
-  ['Leave', 'Ask for an excused day'],
+  ['Leave', 'Ask for an excused day or range'],
 ]
 
 const STATUS_META = {
@@ -30,6 +30,12 @@ function formatReqDate(d) {
     return shortDate(parseISO(d))
   }
   return d
+}
+
+function inclusiveDayCount(startISO, endISO) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startISO) || !/^\d{4}-\d{2}-\d{2}$/.test(endISO)) return 1
+  const diff = Math.round((parseISO(endISO) - parseISO(startISO)) / 86400000)
+  return Math.max(1, diff + 1)
 }
 
 export function Requests() {
@@ -134,13 +140,18 @@ export function Requests() {
                 r.resolutionNote ||
                 r.adminNote ||
                 ''
+              const startRef = r.startDate || r.date
+              const dateRangeText =
+                r.type === 'Leave' && r.endDate && r.endDate !== startRef
+                  ? `${formatReqDate(startRef)} – ${formatReqDate(r.endDate)}`
+                  : formatReqDate(startRef)
 
               return (
                 <div className="card card--flat" key={r.id}>
                   <div className="row between mb-8">
                     <span className="eyebrow">{r.type}</span>
                     <span className="caption muted mono">
-                      {formatReqDate(r.date)}
+                      {dateRangeText}
                       {r.time ? ` · ${r.time}` : ''}
                     </span>
                   </div>
@@ -205,11 +216,14 @@ export function Requests() {
 }
 
 function NewRequest({ initialDate, onClose, onSubmit }) {
-  const { now, showToast } = useStore()
+  const { now, systemConfig, showToast } = useStore()
+  const todayStr = iso(now)
+  const initial = /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : todayStr
+
   const [type, setType] = useState('Correction')
-  const [date, setDate] = useState(() =>
-    /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : iso(now),
-  )
+  const [date, setDate] = useState(initial)
+  const [startDate, setStartDate] = useState(initial)
+  const [endDate, setEndDate] = useState(initial)
   const [detail, setDetail] = useState('Missing check-out')
   const [timeVal, setTimeVal] = useState('17:00')
   const [reason, setReason] = useState('')
@@ -219,27 +233,69 @@ function NewRequest({ initialDate, onClose, onSubmit }) {
   useEffect(() => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
       setDate(initialDate)
+      setStartDate(initialDate)
+      setEndDate((cur) => (cur < initialDate ? initialDate : cur))
     }
   }, [initialDate])
 
+  const correctionWindowDays = Number(systemConfig?.correctionWindowDays || 7)
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const daysAgo = /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? Math.floor((todayMidnight - parseISO(date)) / 86400000)
+    : 0
+  const pastCorrectionWindow = type === 'Correction' && daysAgo > correctionWindowDays
+  const leaveInvalidRange = type === 'Leave' && Boolean(startDate && endDate && endDate < startDate)
+  const leaveDays = type === 'Leave' ? inclusiveDayCount(startDate, endDate) : 1
+
   const submit = async () => {
-    if (!date) {
-      setError('Pick the date for this request.')
-      return
+    if (type === 'Leave') {
+      if (!startDate || !endDate) {
+        setError('Pick both start and end dates for leave.')
+        return
+      }
+      if (endDate < startDate) {
+        setError('End date must be on or after the start date.')
+        return
+      }
+    } else {
+      if (!date) {
+        setError('Pick the date for this request.')
+        return
+      }
+      if (pastCorrectionWindow) {
+        setError(
+          `Past the ${correctionWindowDays}-day correction window — contact your Programme Administrator`,
+        )
+        return
+      }
     }
+
     if (reason.trim().length < 8) {
       setError('Add a short reason, at least a sentence.')
       return
     }
+
     setBusy(true)
     try {
-      await onSubmit({
-        type,
-        date,
-        time: type === 'Correction' && timeVal ? timeVal : undefined,
-        detail,
-        note: reason.trim(),
-      })
+      await onSubmit(
+        type === 'Leave'
+          ? {
+              type,
+              date: startDate,
+              startDate,
+              endDate,
+              detail,
+              note: reason.trim(),
+            }
+          : {
+              type,
+              date,
+              time: timeVal || undefined,
+              correctedTime: timeVal || undefined,
+              detail,
+              note: reason.trim(),
+            },
+      )
     } catch (err) {
       const msg = err?.message || 'Could not send request'
       setError(msg)
@@ -258,7 +314,11 @@ function NewRequest({ initialDate, onClose, onSubmit }) {
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={submit} loading={busy}>
+          <Button
+            onClick={submit}
+            loading={busy}
+            disabled={busy || pastCorrectionWindow || leaveInvalidRange}
+          >
             Send request
           </Button>
         </>
@@ -275,6 +335,7 @@ function NewRequest({ initialDate, onClose, onSubmit }) {
                 className={type === value ? 'is-active' : ''}
                 onClick={() => {
                   setType(value)
+                  setError('')
                   if (value === 'Leave') {
                     setDetail('Full day')
                   } else {
@@ -290,23 +351,66 @@ function NewRequest({ initialDate, onClose, onSubmit }) {
           </div>
         </div>
 
-        <div className="row row-12" style={{ alignItems: 'flex-start' }}>
-          <div style={{ flex: 1 }}>
-            <Field label="Date" id="req-date">
-              <input
-                id="req-date"
-                type="date"
-                className="input mono"
-                value={date}
-                max={iso(now)}
-                onChange={(e) => {
-                  setDate(e.target.value)
-                  setError('')
-                }}
-              />
-            </Field>
-          </div>
-          {type === 'Correction' && (
+        {type === 'Leave' ? (
+          <>
+            <div className="row row-12" style={{ alignItems: 'flex-start' }}>
+              <div style={{ flex: 1 }}>
+                <Field label="Start date" id="req-start-date">
+                  <input
+                    id="req-start-date"
+                    type="date"
+                    className="input mono"
+                    value={startDate}
+                    onChange={(e) => {
+                      const nextStart = e.target.value
+                      setStartDate(nextStart)
+                      if (nextStart && (!endDate || endDate < nextStart)) {
+                        setEndDate(nextStart)
+                      }
+                      setError('')
+                    }}
+                  />
+                </Field>
+              </div>
+              <div style={{ flex: 1 }}>
+                <Field label="End date" id="req-end-date">
+                  <input
+                    id="req-end-date"
+                    type="date"
+                    className="input mono"
+                    value={endDate}
+                    min={startDate || undefined}
+                    onChange={(e) => {
+                      setEndDate(e.target.value)
+                      setError('')
+                    }}
+                  />
+                </Field>
+              </div>
+            </div>
+            <div className="caption muted mono">
+              {leaveInvalidRange
+                ? 'End date cannot be earlier than start date.'
+                : `${leaveDays} ${leaveDays === 1 ? 'day' : 'days'} selected`}
+            </div>
+          </>
+        ) : (
+          <div className="row row-12" style={{ alignItems: 'flex-start' }}>
+            <div style={{ flex: 1 }}>
+              <Field label="Date" id="req-date">
+                <input
+                  id="req-date"
+                  type="date"
+                  className="input mono"
+                  value={date}
+                  max={todayStr}
+                  onChange={(e) => {
+                    setDate(e.target.value)
+                    setError('')
+                  }}
+                />
+              </Field>
+            </div>
             <div style={{ flex: 1 }}>
               <Field label="Expected time" id="req-time">
                 <input
@@ -318,8 +422,18 @@ function NewRequest({ initialDate, onClose, onSubmit }) {
                 />
               </Field>
             </div>
-          )}
-        </div>
+          </div>
+        )}
+
+        {pastCorrectionWindow && (
+          <div className="inline-note inline-note--error" role="alert">
+            <Icon name="alert" size={16} />
+            <span>
+              Past the {correctionWindowDays}-day correction window — contact your Programme
+              Administrator
+            </span>
+          </div>
+        )}
 
         <Field label="What is wrong" id="req-detail">
           <select

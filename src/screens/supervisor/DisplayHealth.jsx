@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, PageHead } from '../../components/ui.jsx'
+import { Badge, Button, PageHead } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { SupervisorShell } from './Roster.jsx'
@@ -12,21 +12,56 @@ function slugifySite(name) {
   return (name || 'lagos-main').toLowerCase().replace(/\s+/g, '-')
 }
 
-function normalizeDisplay(raw) {
+function resolveSessionMeta(rawState, nowMin) {
+  if (rawState) {
+    const s = String(rawState).toLowerCase()
+    if (s.includes('cancel')) return { label: 'Cancelled', tone: 'absent' }
+    if (s.includes('close')) return { label: 'Closed', tone: 'manual' }
+    if (s.includes('check')) return { label: 'Check-out', tone: 'excused' }
+    if (s.includes('late')) return { label: 'Late', tone: 'late' }
+    if (s.includes('pre')) return { label: 'Pre-open', tone: 'manual' }
+    if (s.includes('open')) return { label: 'Open', tone: 'present' }
+  }
+  if (nowMin < 7 * 60 + 30) return { label: 'Pre-open', tone: 'manual' }
+  if (nowMin <= 8 * 60 + 15) return { label: 'Open', tone: 'present' }
+  if (nowMin < 15 * 60 + 30) return { label: 'Late', tone: 'late' }
+  if (nowMin < 18 * 60) return { label: 'Check-out', tone: 'excused' }
+  return { label: 'Closed', tone: 'manual' }
+}
+
+function normalizeDisplay(raw, nowMin) {
   const name = raw.name || raw.campus || raw.siteName || raw.site || 'Campus'
   const site = raw.site || slugifySite(name)
   const online =
     typeof raw.online === 'boolean'
       ? raw.online
       : (raw.status || raw.display || 'online').toLowerCase() === 'online'
+  const secondsSinceHeartbeat =
+    raw.secondsSinceHeartbeat ??
+    raw.silenceSeconds ??
+    raw.secondsSinceRotation ??
+    (online ? 4 : 360)
+  const silenceAlert =
+    typeof raw.silenceAlert === 'boolean'
+      ? raw.silenceAlert
+      : !online || Number(secondsSinceHeartbeat) >= 300 || Number(raw.missedChecks || 0) >= 5
+  const sessionMeta = resolveSessionMeta(
+    raw.sessionState || raw.sessionStatus || raw.session?.state || raw.fallbackSessionState,
+    nowMin,
+  )
+
   return {
     site,
     name,
     online,
+    silenceAlert,
+    secondsSinceHeartbeat,
+    sessionMeta,
     lastRotation: raw.lastRotation || raw.lastRotationAgo || raw.rotatedAt || (online ? '4 s ago' : raw.lastSeen || '14:02'),
     uptime: raw.uptime || (online ? '99.9%' : '94.2%'),
     missedChecks: raw.missedChecks ?? (online ? 0 : 3),
     token: raw.token || raw.code || null,
+    tokenId: raw.tokenId || raw.activeTokenId || raw.token || raw.site || site,
     expected: raw.expected ?? 0,
     present: raw.present ?? 0,
     late: raw.late ?? 0,
@@ -36,9 +71,15 @@ function normalizeDisplay(raw) {
 
 export function DisplayHealth() {
   const store = useStore()
+  const profile = store.profile || store.user || {}
+  const role = profile.role || store.role || 'supervisor'
+  const isAuditor = role === 'auditor'
+  const nowMin = store.nowMin ?? (store.now ? store.now.getHours() * 60 + store.now.getMinutes() : 492)
+
   const [liveDisplays, setLiveDisplays] = useState(null)
   const [loading, setLoading] = useState(false)
   const [rotatingSite, setRotatingSite] = useState(null)
+  const [revokingSite, setRevokingSite] = useState(null)
 
   const refreshDisplays = useCallback(
     async (notify = false) => {
@@ -70,12 +111,15 @@ export function DisplayHealth() {
       (Array.isArray(liveDisplays) && liveDisplays.length > 0 && liveDisplays) ||
       (Array.isArray(store.displays) && store.displays.length > 0 && store.displays) ||
       ADMIN_CAMPUSES
-    return source.map(normalizeDisplay)
-  }, [liveDisplays, store.displays])
+    const fallbackSessionState = store.sessionToday?.state || store.sessionToday?.status
+    return source.map((d) => normalizeDisplay({ ...d, fallbackSessionState }, nowMin))
+  }, [liveDisplays, store.displays, store.sessionToday, nowMin])
 
   const offlineDisplays = useMemo(() => displays.filter((d) => !d.online), [displays])
+  const silenceAlerts = useMemo(() => displays.filter((d) => d.silenceAlert), [displays])
 
   const handleRotate = async (campus) => {
+    if (isAuditor) return
     setRotatingSite(campus.site)
     try {
       if (store.rotateDisplay) {
@@ -94,12 +138,37 @@ export function DisplayHealth() {
     }
   }
 
+  const handleRevoke = async (campus) => {
+    if (isAuditor) return
+    setRevokingSite(campus.site)
+    const tokenTarget = campus.tokenId || campus.token || campus.site
+    const reason = 'Revoked by supervisor from Display Health'
+    try {
+      if (store.revokeKioskToken) {
+        await store.revokeKioskToken(tokenTarget, reason)
+      } else if (api?.revokeKioskToken) {
+        await api.revokeKioskToken(tokenTarget, reason)
+      } else {
+        await api.request(`/api/kiosk/tokens/${encodeURIComponent(tokenTarget)}/revoke`, {
+          method: 'POST',
+          body: { reason },
+        })
+      }
+      store.showToast(`Revoked active kiosk token for ${campus.name}`)
+      await refreshDisplays(false)
+    } catch (err) {
+      store.showToast(err?.message || `Failed to revoke token for ${campus.name}`)
+    } finally {
+      setRevokingSite(null)
+    }
+  }
+
   return (
     <SupervisorShell queueCount={store.queue.length}>
       <PageHead
         eyebrow="Displays"
         title="Display health"
-        meta="Each attendance screen rotates its code every 60 seconds."
+        meta="Each attendance screen rotates its code every 60 seconds and heartbeats every 30 seconds (5-min silence alert threshold)."
         actions={
           <Button variant="secondary" onClick={() => refreshDisplays(true)} loading={loading}>
             <Icon name="refresh" size={16} />
@@ -108,39 +177,76 @@ export function DisplayHealth() {
         }
       />
 
+      {silenceAlerts.length > 0 && (
+        <div className="inline-note inline-note--warn mb-16" role="alert">
+          <Icon name="alert" size={16} />
+          <span>
+            <strong>5-min silence alert active:</strong>{' '}
+            {silenceAlerts.map((d) => d.name).join(', ')} exceeded the 5-minute heartbeat silence threshold.
+          </span>
+        </div>
+      )}
+
       <div className="kpi-row" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
         {displays.map((d) => (
           <div
             key={d.site}
             className="card"
-            style={!d.online ? { borderColor: 'var(--amber-500)' } : undefined}
+            style={!d.online || d.silenceAlert ? { borderColor: 'var(--amber-500)' } : undefined}
           >
-            <div className="row between">
+            <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
               <span className="eyebrow">{d.name}</span>
-              <span className={`badge badge--${d.online ? 'present' : 'held'}`}>
-                <Icon name={d.online ? 'check' : 'wifiOff'} size={12} strokeWidth={2.2} />
-                {d.online ? 'Online' : 'Offline'}
+              <div className="row row-8">
+                <Badge status={d.sessionMeta.tone}>{d.sessionMeta.label}</Badge>
+                <span className={`badge badge--${d.online ? 'present' : 'held'}`}>
+                  <Icon name={d.online ? 'check' : 'wifiOff'} size={12} strokeWidth={2.2} />
+                  {d.online ? 'Online' : 'Offline'}
+                </span>
+              </div>
+            </div>
+
+            <div className="row between mt-12" style={{ gap: 8 }}>
+              <span className="mono-sm muted">
+                {d.online ? `Last rotation ${d.lastRotation}` : `Last seen ${d.lastRotation}`}
+              </span>
+              <span
+                className={`badge ${d.silenceAlert ? 'badge--absent' : 'badge--present'}`}
+                title="5-minute heartbeat silence monitor"
+              >
+                {d.silenceAlert ? '5-min silence alert' : 'Heartbeat OK'}
               </span>
             </div>
-            <div className="mono-sm muted mt-12">
-              {d.online ? `Last rotation ${d.lastRotation}` : `Last seen ${d.lastRotation}`}
-            </div>
-            <div className="caption dim">
+
+            <div className="caption dim mt-4">
               {d.online
                 ? `Uptime ${d.uptime} · today${d.token ? ` · ${d.token}` : ''}`
                 : `Checked every 30 s · ${d.missedChecks} checks missed`}
             </div>
-            <div className="mt-16">
-              <Button
-                variant="secondary"
-                onClick={() => handleRotate(d)}
-                loading={rotatingSite === d.site}
-                style={{ height: 36, fontSize: 13, width: '100%' }}
-              >
-                <Icon name="refresh" size={14} />
-                Rotate code now
-              </Button>
-            </div>
+
+            {!isAuditor && (
+              <div className="row row-8 mt-16">
+                <Button
+                  variant="secondary"
+                  onClick={() => handleRotate(d)}
+                  loading={rotatingSite === d.site}
+                  disabled={revokingSite === d.site}
+                  style={{ height: 36, fontSize: 13, flex: 1 }}
+                >
+                  <Icon name="refresh" size={14} />
+                  Rotate code now
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => handleRevoke(d)}
+                  loading={revokingSite === d.site}
+                  disabled={rotatingSite === d.site}
+                  style={{ height: 36, fontSize: 13, flex: 1 }}
+                >
+                  <Icon name="lock" size={14} />
+                  Revoke active token
+                </Button>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -150,13 +256,15 @@ export function DisplayHealth() {
           <thead>
             <tr>
               <th>Campus</th>
+              <th>Session</th>
               <th>Display</th>
+              <th>5-min Alert</th>
               <th className="num">Expected</th>
               <th className="num">Present</th>
               <th className="num">Late</th>
               <th className="num">Absent</th>
               <th>Last rotation</th>
-              <th aria-label="Rotate" />
+              {!isAuditor && <th style={{ textAlign: 'right' }}>Controls</th>}
             </tr>
           </thead>
           <tbody>
@@ -164,9 +272,17 @@ export function DisplayHealth() {
               <tr key={d.site}>
                 <td className="strong">{d.name}</td>
                 <td>
+                  <Badge status={d.sessionMeta.tone}>{d.sessionMeta.label}</Badge>
+                </td>
+                <td>
                   <span className={`badge badge--${d.online ? 'present' : 'held'}`}>
                     <Icon name={d.online ? 'check' : 'wifiOff'} size={12} strokeWidth={2.2} />
                     {d.online ? 'Online' : 'Offline'}
+                  </span>
+                </td>
+                <td>
+                  <span className={`badge ${d.silenceAlert ? 'badge--absent' : 'badge--present'}`}>
+                    {d.silenceAlert ? 'Silence alert' : 'OK'}
                   </span>
                 </td>
                 <td className="num">{d.expected}</td>
@@ -174,15 +290,27 @@ export function DisplayHealth() {
                 <td className="num">{d.late}</td>
                 <td className="num">{d.absent}</td>
                 <td className="mono-sm muted">{d.lastRotation}</td>
-                <td style={{ textAlign: 'right' }}>
-                  <button
-                    className="text-btn"
-                    onClick={() => handleRotate(d)}
-                    disabled={rotatingSite === d.site}
-                  >
-                    {rotatingSite === d.site ? 'Rotating…' : 'Rotate code'}
-                  </button>
-                </td>
+                {!isAuditor && (
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <div className="row row-8" style={{ justifyContent: 'flex-end' }}>
+                      <button
+                        className="text-btn"
+                        onClick={() => handleRotate(d)}
+                        disabled={rotatingSite === d.site || revokingSite === d.site}
+                      >
+                        {rotatingSite === d.site ? 'Rotating…' : 'Rotate code'}
+                      </button>
+                      <button
+                        className="text-btn"
+                        style={{ color: 'var(--danger)' }}
+                        onClick={() => handleRevoke(d)}
+                        disabled={revokingSite === d.site || rotatingSite === d.site}
+                      >
+                        {revokingSite === d.site ? 'Revoking…' : 'Revoke token'}
+                      </button>
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

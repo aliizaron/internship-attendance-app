@@ -1,0 +1,21 @@
+{
+  "name": "IAS — Internship Attendance",
+  "short_name": "IAS",
+  "description": "Internship Attendance System for campus check-in, check-out, schedule management, and supervisor oversight.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0B1F26",
+  "background_color": "#F6F8F9",
+  "lang": "en",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230B1F26'/%3E%3Ccircle cx='96' cy='96' r='54' fill='none' stroke='%232AA198' stroke-width='14'/%3E%3Cpath d='M72 97l16 16 34-36' fill='none' stroke='%23F6F8F9' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

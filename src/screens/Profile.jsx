@@ -1,12 +1,13 @@
-import { useState } from 'react'
-import { Button, PhoneShell, Sheet } from '../components/ui.jsx'
+import { useEffect, useState } from 'react'
+import { Button, Field, PhoneShell, Sheet } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { useStore } from '../data/store.jsx'
 import { navigate } from '../router.jsx'
 import { DAY_LONG, DAY_NAMES } from '../data/seed.js'
-import { longDate, parseISO } from '../lib/format.js'
+import api from '../lib/api.js'
+import { iso, longDate, parseISO } from '../lib/format.js'
 
-function formatStartedAt(val) {
+function formatDateValue(val) {
   if (!val) return '—'
   if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
     const d = parseISO(val.slice(0, 10))
@@ -65,9 +66,129 @@ export function Profile() {
   const [removeOpen, setRemoveOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
 
+  const [editingPhone, setEditingPhone] = useState(false)
+  const [phoneDraft, setPhoneDraft] = useState(profile.phone || '')
+  const [savedPhone, setSavedPhone] = useState(profile.phone || '')
+  const [savingPhone, setSavingPhone] = useState(false)
+
+  const [muteReminders, setMuteReminders] = useState(
+    Boolean(profile.notificationPrefs?.muteReminders),
+  )
+  const [savingPrefs, setSavingPrefs] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+
+  useEffect(() => {
+    setSavedPhone(profile.phone || '')
+    if (!editingPhone) setPhoneDraft(profile.phone || '')
+  }, [profile.phone, editingPhone])
+
+  useEffect(() => {
+    setMuteReminders(Boolean(profile.notificationPrefs?.muteReminders))
+  }, [profile.notificationPrefs?.muteReminders])
+
   const ordered = [...days].sort((a, b) => DAY_NAMES.indexOf(a) - DAY_NAMES.indexOf(b))
   const deviceId = profile.deviceId || profile.boundDeviceId || ''
   const deviceMeta = resolveDeviceMeta(profile)
+
+  const patchProfile = async (patch) => {
+    if (typeof store.updateProfile === 'function') {
+      return store.updateProfile(patch)
+    }
+    if (api?.updateProfile) {
+      return api.updateProfile(patch)
+    }
+    if (api?.request) {
+      return api.request('/api/me/profile', { method: 'PATCH', body: patch })
+    }
+    return patch
+  }
+
+  const savePhone = async (e) => {
+    e?.preventDefault()
+    if (savingPhone) return
+    const cleaned = phoneDraft.trim()
+    setSavingPhone(true)
+    try {
+      await patchProfile({ phone: cleaned })
+      setSavedPhone(cleaned)
+      setEditingPhone(false)
+      store.showToast('Phone number updated')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not update phone number')
+    } finally {
+      setSavingPhone(false)
+    }
+  }
+
+  const toggleMuteReminders = async () => {
+    if (savingPrefs) return
+    const next = !muteReminders
+    setMuteReminders(next)
+    setSavingPrefs(true)
+    try {
+      await patchProfile({
+        notificationPrefs: {
+          ...(profile.notificationPrefs || {}),
+          muteReminders: next,
+        },
+      })
+      store.showToast(next ? 'Reminder pushes muted' : 'Reminder pushes enabled')
+    } catch (err) {
+      setMuteReminders(!next)
+      store.showToast(err?.message || 'Could not update notification preferences')
+    } finally {
+      setSavingPrefs(false)
+    }
+  }
+
+  const handleDownloadMyData = async () => {
+    if (downloading) return
+    setDownloading(true)
+    try {
+      let payload = null
+      if (typeof api?.downloadMyData === 'function') {
+        payload = await api.downloadMyData()
+      } else if (api?.request) {
+        try {
+          payload = await api.request('/api/me/data')
+        } catch {
+          payload = null
+        }
+      }
+
+      if (!payload) {
+        payload = {
+          exportedAt: new Date().toISOString(),
+          profile: {
+            ...profile,
+            phone: savedPhone || profile.phone || null,
+          },
+          days,
+          scheduleVersions: store.scheduleVersions || [],
+          records: store.records || [],
+          requests: store.requests || [],
+        }
+      }
+
+      const blob =
+        payload instanceof Blob
+          ? payload
+          : new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `ias-attendance-copy-${iso(now)}.json`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      store.showToast('Attendance copy downloaded')
+    } catch (err) {
+      store.showToast(err?.message || 'Could not download attendance copy')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   const confirmRemoveDevice = async () => {
     if (removing) return
@@ -108,6 +229,62 @@ export function Profile() {
               <dd>{profile.email}</dd>
             </div>
             <div>
+              <dt>Phone</dt>
+              <dd>
+                {editingPhone ? (
+                  <form className="row row-8" onSubmit={savePhone} style={{ justifyContent: 'flex-end' }}>
+                    <input
+                      type="tel"
+                      className="input mono"
+                      style={{ height: 34, width: 150, padding: '0 8px', fontSize: 13 }}
+                      placeholder="+234 800 000 0000"
+                      value={phoneDraft}
+                      onChange={(e) => setPhoneDraft(e.target.value)}
+                      aria-label="Phone number"
+                      autoFocus
+                    />
+                    <button
+                      type="submit"
+                      className="text-btn"
+                      disabled={savingPhone}
+                    >
+                      {savingPhone ? 'Saving…' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      style={{ color: 'var(--text-secondary)' }}
+                      onClick={() => {
+                        setEditingPhone(false)
+                        setPhoneDraft(savedPhone)
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <span className="row row-8" style={{ justifyContent: 'flex-end' }}>
+                    <span className="mono">{savedPhone || 'Not set'}</span>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => setEditingPhone(true)}
+                    >
+                      Edit
+                    </button>
+                  </span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Student ref</dt>
+              <dd className="mono">{profile.studentRef || '—'}</dd>
+            </div>
+            <div>
+              <dt>Cohort</dt>
+              <dd>{profile.cohort || '—'}</dd>
+            </div>
+            <div>
               <dt>Campus</dt>
               <dd>{profile.campus}</dd>
             </div>
@@ -117,9 +294,58 @@ export function Profile() {
             </div>
             <div>
               <dt>Started</dt>
-              <dd className="mono">{formatStartedAt(profile.startedAt)}</dd>
+              <dd className="mono">{formatDateValue(profile.startedAt)}</dd>
+            </div>
+            <div>
+              <dt>Ended</dt>
+              <dd className="mono">{formatDateValue(profile.endedAt)}</dd>
             </div>
           </dl>
+          <p className="caption muted mt-12">
+            Your phone number is included in check-in snapshots for supervisor verification.
+          </p>
+        </div>
+
+        <div className="eyebrow mt-24 mb-8">Notifications</div>
+        <div className="card card--flat">
+          <div className="row between" style={{ gap: 12 }}>
+            <div className="grow">
+              <div className="body strong">Mute reminder pushes</div>
+              <div className="caption muted">
+                Silence daily check-in and check-out push reminders. Critical supervisor notices still arrive.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={muteReminders}
+              aria-label="Mute reminder pushes"
+              disabled={savingPrefs}
+              onClick={toggleMuteReminders}
+              style={{
+                width: 46,
+                height: 26,
+                borderRadius: 999,
+                padding: 3,
+                background: muteReminders ? 'var(--teal-600)' : 'var(--line-strong)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: muteReminders ? 'flex-end' : 'flex-start',
+                transition: 'background 150ms ease',
+                flex: 'none',
+              }}
+            >
+              <span
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: '50%',
+                  background: '#fff',
+                  boxShadow: 'var(--shadow-1)',
+                }}
+              />
+            </button>
+          </div>
         </div>
 
         <div className="eyebrow mt-24 mb-8">This device</div>
@@ -181,6 +407,25 @@ export function Profile() {
           ) : (
             <span className="caption dim">Not started</span>
           )}
+        </div>
+
+        <div className="eyebrow mt-24 mb-8">Privacy &amp; Data</div>
+        <div className="card card--flat stack stack-12">
+          <p className="caption muted" style={{ lineHeight: '19px' }}>
+            <strong>Retention policy:</strong> Attendance records, check-in snapshots (timestamp,
+            campus, verification method, and phone number), and schedule history are retained for
+            your active internship cohort and programme audit period, then anonymized or purged per
+            institutional policy. No GPS or background location is ever collected.
+          </p>
+          <Button
+            variant="secondary"
+            block
+            loading={downloading}
+            onClick={handleDownloadMyData}
+          >
+            <Icon name="download" size={17} />
+            Download my attendance copy
+          </Button>
         </div>
 
         <div className="stack stack-8 mt-24">

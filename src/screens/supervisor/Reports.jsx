@@ -3,14 +3,24 @@ import { Badge, Button, Kpi, PageHead } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { SupervisorShell } from './Roster.jsx'
+import { formatFlagLabel, normalizeFlags } from './Decision.jsx'
 import { toCsv, download } from '../../lib/csv.js'
-import { ADMIN_CAMPUSES } from '../../data/seed.js'
+import { ADMIN_CAMPUSES, durationLabel } from '../../data/seed.js'
 import { iso } from '../../lib/format.js'
 import * as apiModule from '../../lib/api.js'
 
 const api = apiModule.api || apiModule.default || apiModule
 
+const REPORT_TYPES = [
+  { value: 'daily', label: 'Daily Roster (C.1)' },
+  { value: 'weekly', label: 'Weekly Compliance (C.2)' },
+  { value: 'monthly', label: 'Monthly Summary (C.3)' },
+  { value: 'daily_detail', label: '14-Column Daily Detail' },
+  { value: 'exceptions', label: 'Exception Report' },
+]
+
 const RANGES = [
+  { value: 'today', label: 'Today / Daily' },
   { value: 'this_week', label: 'This week' },
   { value: 'last_week', label: 'Last week' },
   { value: 'this_month', label: 'This month' },
@@ -27,9 +37,38 @@ const PROGRAMMES = [
   'Operations',
 ]
 
+function normStatus(s) {
+  return String(s || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+function deriveComplianceState(row) {
+  if (row.complianceState) return row.complianceState
+  if (row.compliance) return row.compliance
+  const st = normStatus(row.status)
+  if (st === 'excused') return 'excused'
+  const committed = Number(row.committedDays ?? row.days?.length ?? 2)
+  const attended = Number(
+    row.daysPresent != null
+      ? Number(row.daysPresent || 0) + Number(row.daysLate || 0)
+      : st === 'present' || st === 'late' || st === 'manual' || st === 'half_day'
+        ? 1
+        : 0,
+  )
+  const excused = Number(row.daysExcused ?? (st === 'excused' ? 1 : 0))
+  if (attended + excused >= committed) return 'compliant'
+  if (attended + excused > 0) return 'at_risk'
+  return 'shortfall'
+}
+
 export function Reports() {
   const store = useStore()
-  const { roster, now } = store
+  const { roster = [], queue = [], decisions = [], now } = store
+  const profile = store.profile || store.user || {}
+  const role = profile.role || store.role || 'supervisor'
+  const isCampusLocked = role === 'supervisor' || role === 'campus_admin'
+  const lockedCampus = profile.campus || 'Lagos Main'
+
+  const [reportType, setReportType] = useState('daily')
   const [range, setRange] = useState('this_week')
   const [from, setFrom] = useState(() => {
     const d = new Date(now)
@@ -37,18 +76,44 @@ export function Reports() {
     return iso(d)
   })
   const [to, setTo] = useState(() => iso(now))
-  const [campus, setCampus] = useState('All campuses')
+  const [campus, setCampus] = useState(() => (isCampusLocked ? lockedCampus : 'All campuses'))
   const [programme, setProgramme] = useState('All programmes')
   const [reportData, setReportData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [exportingFormat, setExportingFormat] = useState(null)
+
+  useEffect(() => {
+    if (isCampusLocked) setCampus(lockedCampus)
+  }, [isCampusLocked, lockedCampus])
+
+  const effectiveCampus = isCampusLocked ? lockedCampus : campus
+
+  const dateBounds = useMemo(() => {
+    const todayStr = iso(now)
+    if (range === 'today') return { from: todayStr, to: todayStr }
+    if (range === 'custom') return { from, to }
+    if (range === 'this_month') return { from: `${todayStr.slice(0, 7)}-01`, to: todayStr }
+    const dayIdx = (now.getDay() + 6) % 7
+    const monday = new Date(now)
+    monday.setDate(now.getDate() - dayIdx)
+    if (range === 'last_week') {
+      const lastMon = new Date(monday)
+      lastMon.setDate(monday.getDate() - 7)
+      const lastSun = new Date(monday)
+      lastSun.setDate(monday.getDate() - 1)
+      return { from: iso(lastMon), to: iso(lastSun) }
+    }
+    return { from: iso(monday), to: todayStr }
+  }, [range, from, to, now])
 
   const fetchReport = useCallback(
     async (notify = false) => {
       const params = {
+        type: reportType,
         range,
-        ...(range === 'custom' && from ? { from } : {}),
-        ...(range === 'custom' && to ? { to } : {}),
-        ...(campus !== 'All campuses' ? { campus } : {}),
+        from: dateBounds.from,
+        to: dateBounds.to,
+        ...(effectiveCampus !== 'All campuses' ? { campus: effectiveCampus } : {}),
         ...(programme !== 'All programmes' ? { programme } : {}),
       }
 
@@ -69,21 +134,49 @@ export function Reports() {
         setLoading(false)
       }
     },
-    [range, from, to, campus, programme, store],
+    [reportType, range, dateBounds, effectiveCampus, programme, store],
   )
 
   useEffect(() => {
     if (range === 'custom' && (!from || !to)) return
     fetchReport(false)
-  }, [range, from, to, campus, programme, fetchReport])
+  }, [reportType, range, from, to, effectiveCampus, programme, fetchReport])
 
   const fallbackRows = useMemo(() => {
-    return roster.filter((p) => {
-      if (campus !== 'All campuses' && (p.campus || 'Lagos Main') !== campus) return false
-      if (programme !== 'All programmes' && p.programme !== programme) return false
-      return true
-    })
-  }, [roster, campus, programme])
+    if (reportType === 'exceptions') {
+      const pending = queue.map((q) => ({
+        ...q,
+        status: 'held',
+        date: q.targetDate || iso(now),
+        decisionState: 'Pending',
+      }))
+      const resolved = decisions.map((d) => ({
+        ...d,
+        name: d.personName || d.name || d.target || `Exception ${d.id}`,
+        status: d.approve ? 'present' : 'absent',
+        decisionState: d.approve ? 'Approved' : 'Rejected',
+        date: d.date || d.at || iso(now),
+      }))
+      return [...pending, ...resolved].filter((r) => {
+        if (effectiveCampus !== 'All campuses' && (r.campus || 'Lagos Main') !== effectiveCampus) return false
+        if (programme !== 'All programmes' && r.programme && r.programme !== programme) return false
+        return true
+      })
+    }
+
+    return roster
+      .filter((p) => {
+        if (effectiveCampus !== 'All campuses' && (p.campus || 'Lagos Main') !== effectiveCampus) return false
+        if (programme !== 'All programmes' && p.programme !== programme) return false
+        return true
+      })
+      .map((p) => ({
+        ...p,
+        date: p.date || dateBounds.to || iso(now),
+        duration: durationLabel(p.in || p.inTime, p.out || p.outTime) || '—',
+        complianceState: deriveComplianceState(p),
+      }))
+  }, [reportType, roster, queue, decisions, effectiveCampus, programme, now, dateBounds])
 
   const rows = useMemo(() => {
     if (!reportData) return fallbackRows
@@ -94,55 +187,193 @@ export function Reports() {
   }, [reportData, fallbackRows])
 
   const totals = useMemo(() => {
-    const summary = reportData?.kpis || reportData?.summary
-    if (summary && typeof summary.present === 'number') {
-      const expected = summary.expected ?? rows.length
-      const present = summary.present
-      const late = summary.late ?? 0
-      const rate = summary.rate ?? (expected ? Math.round(((present + late) / expected) * 100) : 0)
-      return { expected, present, late, rate }
+    const summary = reportData?.kpis || reportData?.summary || {}
+    let present = 0
+    let late = 0
+    let excused = 0
+    let halfDay = 0
+    let extra = 0
+    let absent = 0
+    let compliant = 0
+    let atRisk = 0
+    let shortfall = 0
+    let compExcused = 0
+
+    rows.forEach((r) => {
+      const st = normStatus(r.status)
+      if (st === 'late') late++
+      else if (st === 'excused') excused++
+      else if (st === 'half_day') halfDay++
+      else if (st === 'extra') extra++
+      else if (st === 'absent') absent++
+      else if (st === 'present' || st === 'manual') present++
+
+      if (r.isExtra || r.extraDay) extra++
+
+      const comp = normStatus(deriveComplianceState(r))
+      if (comp === 'compliant') compliant++
+      else if (comp === 'at_risk') atRisk++
+      else if (comp === 'excused') compExcused++
+      else shortfall++
+    })
+
+    const expected = summary.expected ?? rows.length
+    const finalPresent = summary.present ?? present
+    const finalLate = summary.late ?? late
+    const finalExcused = summary.excused ?? excused
+    const finalHalfDay = summary.halfDay ?? summary.half_day ?? halfDay
+    const finalExtra = summary.extra ?? extra
+    const finalAbsent = summary.absent ?? absent
+    const rate =
+      summary.rate ??
+      summary.attendanceRate ??
+      (expected ? Math.round(((finalPresent + finalLate + finalHalfDay) / expected) * 100) : 0)
+
+    return {
+      expected,
+      present: finalPresent,
+      late: finalLate,
+      excused: finalExcused,
+      halfDay: finalHalfDay,
+      extra: finalExtra,
+      absent: finalAbsent,
+      rate,
+      compliant: summary.compliant ?? compliant,
+      atRisk: summary.atRisk ?? summary.at_risk ?? atRisk,
+      shortfall: summary.shortfall ?? shortfall,
+      compExcused: summary.complianceExcused ?? compExcused,
     }
-    const present = rows.filter((p) => p.status === 'present' || p.status === 'manual').length
-    const late = rows.filter((p) => p.status === 'late').length
-    const expected = rows.length
-    const rate = expected ? Math.round(((present + late) / expected) * 100) : 0
-    return { expected, present, late, rate }
   }, [reportData, rows])
 
   const rangeLabel = RANGES.find((r) => r.value === range)?.label || range
+  const typeLabel = REPORT_TYPES.find((t) => t.value === reportType)?.label || reportType
 
-  const exportCsv = () => {
+  const exportLocalCsvFallback = () => {
     const csv = toCsv(rows, [
-      { label: 'Name', value: (r) => r.name },
-      { label: 'Programme', value: (r) => r.programme },
+      { label: 'Date', value: (r) => r.date || dateBounds.to || '' },
+      { label: 'Student Ref', value: (r) => r.studentRef || '' },
+      { label: 'Name', value: (r) => r.name || '' },
+      { label: 'Cohort', value: (r) => r.cohort || '' },
+      { label: 'Programme', value: (r) => r.programme || '' },
       { label: 'Campus', value: (r) => r.campus || 'Lagos Main' },
-      ...(rows.some((r) => r.date) ? [{ label: 'Date', value: (r) => r.date }] : []),
-      { label: 'Status', value: (r) => r.status },
+      { label: 'Status', value: (r) => r.status || '' },
       { label: 'In', value: (r) => r.in || r.inTime || '' },
       { label: 'Out', value: (r) => r.out || r.outTime || '' },
       { label: 'Method', value: (r) => r.method || '' },
     ])
-    download(`attendance-${range}-${now.toISOString().slice(0, 10)}.csv`, csv)
-    store.showToast(`Exported ${rows.length} rows as CSV`)
+    download(`ias-${reportType}-${range}-${iso(now)}.csv`, csv)
+  }
+
+  const handleExport = async (format) => {
+    if (exportingFormat) return
+    setExportingFormat(format)
+    try {
+      const params = {
+        type: reportType,
+        format,
+        range,
+        from: dateBounds.from,
+        to: dateBounds.to,
+        ...(effectiveCampus !== 'All campuses' ? { campus: effectiveCampus } : {}),
+        ...(programme !== 'All programmes' ? { programme } : {}),
+      }
+
+      const url =
+        typeof api?.getReportExportUrl === 'function'
+          ? api.getReportExportUrl(params)
+          : `/api/reports/export?${new URLSearchParams(
+              Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+            ).toString()}`
+
+      const token = api?.getAuthToken ? api.getAuthToken() : ''
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+
+      if (!res.ok) {
+        if (format === 'csv') {
+          exportLocalCsvFallback()
+          store.showToast(`Exported ${rows.length} rows as CSV (local fallback)`)
+          return
+        }
+        const errData = await res.json().catch(() => null)
+        throw new Error(errData?.error || errData?.message || `Server export failed (${res.status})`)
+      }
+
+      const blob = await res.blob()
+      const cd = res.headers.get('content-disposition') || ''
+      const match = cd.match(/filename="?([^"]+)"?/i)
+      const filename = match?.[1] || `ias-${reportType}-${range}-${iso(now)}.${format}`
+      const blobUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+      store.showToast(`Exported watermarked ${format.toUpperCase()} (${typeLabel})`)
+    } catch (err) {
+      if (format === 'csv') {
+        exportLocalCsvFallback()
+        store.showToast(`Exported ${rows.length} rows as CSV`)
+      } else {
+        store.showToast(err?.message || 'PDF export failed')
+      }
+    } finally {
+      setExportingFormat(null)
+    }
   }
 
   return (
-    <SupervisorShell queueCount={store.queue.length}>
+    <SupervisorShell queueCount={queue.length}>
       <PageHead
         eyebrow="Reports"
-        title="Attendance report"
-        meta="Filter by date range, campus, or programme and export the exact rows as CSV."
+        title="Attendance reports"
+        meta="Select a standard IAS report type, date range, campus, or programme and export watermarked CSV or PDF."
         actions={
-          <Button onClick={exportCsv} disabled={rows.length === 0}>
-            <Icon name="download" size={16} />
-            Export CSV
-          </Button>
+          <div className="row row-8" style={{ flexWrap: 'wrap' }}>
+            <Button
+              variant="secondary"
+              onClick={() => handleExport('csv')}
+              loading={exportingFormat === 'csv'}
+              disabled={rows.length === 0 || Boolean(exportingFormat)}
+            >
+              <Icon name="download" size={16} />
+              Export CSV
+            </Button>
+            <Button
+              onClick={() => handleExport('pdf')}
+              loading={exportingFormat === 'pdf'}
+              disabled={rows.length === 0 || Boolean(exportingFormat)}
+            >
+              <Icon name="file" size={16} />
+              Export PDF
+            </Button>
+          </div>
         }
       />
 
       <div className="card card--flat mb-16">
         <div className="row row-12" style={{ flexWrap: 'wrap', gap: 12 }}>
-          <div className="field" style={{ minWidth: 170 }}>
+          <div className="field" style={{ minWidth: 205 }}>
+            <span className="field__label">Report Type</span>
+            <select
+              className="select"
+              value={reportType}
+              onChange={(e) => setReportType(e.target.value)}
+              style={{ height: 40 }}
+              aria-label="Report type"
+            >
+              {REPORT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field" style={{ minWidth: 165 }}>
             <span className="field__label">Range</span>
             <select
               className="select"
@@ -161,7 +392,7 @@ export function Reports() {
 
           {range === 'custom' && (
             <>
-              <div className="field" style={{ minWidth: 155 }}>
+              <div className="field" style={{ minWidth: 150 }}>
                 <span className="field__label">From</span>
                 <input
                   type="date"
@@ -172,7 +403,7 @@ export function Reports() {
                   aria-label="From date"
                 />
               </div>
-              <div className="field" style={{ minWidth: 155 }}>
+              <div className="field" style={{ minWidth: 150 }}>
                 <span className="field__label">To</span>
                 <input
                   type="date"
@@ -186,25 +417,32 @@ export function Reports() {
             </>
           )}
 
-          <div className="field" style={{ minWidth: 170 }}>
+          <div className="field" style={{ minWidth: 165 }}>
             <span className="field__label">Campus</span>
             <select
               className="select"
-              value={campus}
+              value={effectiveCampus}
+              disabled={isCampusLocked}
               onChange={(e) => setCampus(e.target.value)}
               style={{ height: 40 }}
               aria-label="Report campus"
             >
-              <option value="All campuses">All campuses</option>
-              {ADMIN_CAMPUSES.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
+              {isCampusLocked ? (
+                <option value={lockedCampus}>{lockedCampus} (Locked)</option>
+              ) : (
+                <>
+                  <option value="All campuses">All campuses</option>
+                  {ADMIN_CAMPUSES.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
           </div>
 
-          <div className="field" style={{ minWidth: 180 }}>
+          <div className="field" style={{ minWidth: 175 }}>
             <span className="field__label">Programme</span>
             <select
               className="select"
@@ -233,72 +471,267 @@ export function Reports() {
         </div>
       </div>
 
-      <div className="kpi-row" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+      <div className="kpi-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))' }}>
         <Kpi label="Expected" value={totals.expected} />
         <Kpi label="Present" value={totals.present} />
         <Kpi label="Late" value={totals.late} tone="late" />
+        <Kpi label="Excused" value={totals.excused} />
+        <Kpi label="Half-day" value={totals.halfDay} tone="late" />
+        <Kpi label="Extra" value={totals.extra} />
         <Kpi label="Attendance rate" value={`${totals.rate}%`} />
+      </div>
+
+      <div className="card card--flat mt-12" style={{ padding: '14px 18px' }}>
+        <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <span className="eyebrow">Weekly compliance states</span>
+          <div className="row row-12" style={{ flexWrap: 'wrap' }}>
+            <span className="badge badge--present">Compliant: {totals.compliant}</span>
+            <span className="badge badge--late">At risk: {totals.atRisk}</span>
+            <span className="badge badge--absent">Shortfall: {totals.shortfall}</span>
+            <span className="badge badge--excused">Excused: {totals.compExcused}</span>
+          </div>
+        </div>
       </div>
 
       <div className="row between mt-24 mb-8">
         <span className="eyebrow">
-          Preview · {rangeLabel.toLowerCase()} · {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+          {typeLabel} · {rangeLabel.toLowerCase()} · {rows.length} {rows.length === 1 ? 'row' : 'rows'}
         </span>
         {loading && <span className="caption muted">Loading…</span>}
       </div>
 
       <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Programme</th>
-              <th>Campus</th>
-              <th>Status</th>
-              <th className="num">In</th>
-              <th className="num">Out</th>
-              <th>Method</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
+        {reportType === 'daily_detail' ? (
+          <table className="table">
+            <thead>
               <tr>
-                <td colSpan={7}>
-                  <div className="empty" style={{ padding: 32 }}>
-                    <Icon name="file" size={28} />
-                    <div className="empty__title">No matching attendance rows</div>
-                    <div className="empty__body">
-                      Try selecting a wider date range or clearing the campus/programme filter.
-                    </div>
-                  </div>
-                </td>
+                <th>Date</th>
+                <th>Student Ref</th>
+                <th>Name</th>
+                <th>Cohort</th>
+                <th>Programme</th>
+                <th>Campus</th>
+                <th>Scheduled</th>
+                <th>Status</th>
+                <th className="num">Check-In</th>
+                <th className="num">Check-Out</th>
+                <th className="num">Duration</th>
+                <th>Method</th>
+                <th className="num">Risk</th>
+                <th>Flags / Notes</th>
               </tr>
-            ) : (
-              rows.map((p, idx) => (
-                <tr key={p.id ? `${p.id}-${p.date || idx}` : idx}>
-                  <td>
-                    <div className="strong">{p.name}</div>
-                    {p.date && <div className="caption mono muted">{p.date}</div>}
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={14}>
+                    <div className="empty" style={{ padding: 32 }}>
+                      <Icon name="file" size={28} />
+                      <div className="empty__title">No matching attendance rows</div>
+                      <div className="empty__body">
+                        Try selecting a wider date range or clearing the campus/programme filter.
+                      </div>
+                    </div>
                   </td>
-                  <td className="caption muted">{p.programme || '—'}</td>
-                  <td className="caption muted">{p.campus || 'Lagos Main'}</td>
-                  <td>
-                    <Badge status={p.status} />
-                  </td>
-                  <td className="num">{p.in || p.inTime || '—'}</td>
-                  <td className="num">{p.out || p.outTime || '—'}</td>
-                  <td className="caption muted">{p.method || '—'}</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                rows.map((p, idx) => {
+                  const flags = normalizeFlags(p)
+                  return (
+                    <tr key={p.id ? `${p.id}-${p.date || idx}` : idx}>
+                      <td className="mono-sm muted">{p.date || dateBounds.to || '—'}</td>
+                      <td className="mono-sm muted">{p.studentRef || '—'}</td>
+                      <td className="strong">{p.name}</td>
+                      <td className="caption muted">{p.cohort || '—'}</td>
+                      <td className="caption muted">{p.programme || '—'}</td>
+                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td className="caption">{p.expectedToday === false ? 'No' : 'Yes'}</td>
+                      <td>
+                        <Badge status={normStatus(p.status) === 'half_day' ? 'late' : p.status}>
+                          {normStatus(p.status) === 'half_day' ? 'Half-day' : undefined}
+                        </Badge>
+                      </td>
+                      <td className="num">{p.in || p.inTime || '—'}</td>
+                      <td className="num">{p.out || p.outTime || '—'}</td>
+                      <td className="num">{p.duration || durationLabel(p.in || p.inTime, p.out || p.outTime) || '—'}</td>
+                      <td className="caption muted">{p.method || '—'}</td>
+                      <td className="num">{p.riskScore != null ? p.riskScore : '0'}</td>
+                      <td className="caption muted">
+                        {flags.length > 0 ? flags.map(formatFlagLabel).join(', ') : p.note || '—'}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        ) : reportType === 'weekly' ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Programme</th>
+                <th>Campus</th>
+                <th className="num">Committed</th>
+                <th className="num">Present</th>
+                <th className="num">Late</th>
+                <th className="num">Excused</th>
+                <th>Compliance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8}>
+                    <div className="empty" style={{ padding: 32 }}>
+                      <Icon name="file" size={28} />
+                      <div className="empty__title">No matching weekly compliance rows</div>
+                      <div className="empty__body">
+                        Try selecting a wider date range or clearing the campus/programme filter.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                rows.map((p, idx) => {
+                  const comp = deriveComplianceState(p)
+                  const badgeMap = {
+                    compliant: { status: 'present', label: 'Compliant' },
+                    at_risk: { status: 'late', label: 'At risk' },
+                    excused: { status: 'excused', label: 'Excused' },
+                    shortfall: { status: 'absent', label: 'Shortfall' },
+                  }
+                  const b = badgeMap[normStatus(comp)] || badgeMap.shortfall
+                  return (
+                    <tr key={p.id || idx}>
+                      <td>
+                        <div className="strong">{p.name}</div>
+                        {p.studentRef && <div className="caption mono muted">{p.studentRef}</div>}
+                      </td>
+                      <td className="caption muted">{p.programme || '—'}</td>
+                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td className="num">{p.committedDays ?? p.days?.length ?? 2}</td>
+                      <td className="num">{p.daysPresent ?? (normStatus(p.status) === 'present' ? 1 : 0)}</td>
+                      <td className="num">{p.daysLate ?? (normStatus(p.status) === 'late' ? 1 : 0)}</td>
+                      <td className="num">{p.daysExcused ?? (normStatus(p.status) === 'excused' ? 1 : 0)}</td>
+                      <td>
+                        <Badge status={b.status}>{b.label}</Badge>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        ) : reportType === 'exceptions' ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Internee</th>
+                <th>Issue / Type</th>
+                <th>Status</th>
+                <th className="num">Risk Score</th>
+                <th>Flags</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7}>
+                    <div className="empty" style={{ padding: 32 }}>
+                      <Icon name="file" size={28} />
+                      <div className="empty__title">No matching exception rows</div>
+                      <div className="empty__body">
+                        No pending or resolved exceptions match your current filters.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r, idx) => {
+                  const flags = normalizeFlags(r)
+                  return (
+                    <tr key={r.id || idx}>
+                      <td className="mono-sm muted">{r.date || '—'}</td>
+                      <td>
+                        <div className="strong">{r.name || r.personName || '—'}</div>
+                        <div className="caption muted">{r.campus || 'Lagos Main'}</div>
+                      </td>
+                      <td className="body">{r.issue || r.type || r.requested || 'Exception'}</td>
+                      <td>
+                        <Badge status={r.status || 'held'}>{r.decisionState || undefined}</Badge>
+                      </td>
+                      <td className="num">{r.riskScore != null ? r.riskScore : '0'}</td>
+                      <td className="caption muted">
+                        {flags.length > 0 ? flags.map(formatFlagLabel).join(', ') : '—'}
+                      </td>
+                      <td className="caption muted">{r.reason || r.note || '—'}</td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Programme</th>
+                <th>Campus</th>
+                <th>Status</th>
+                <th className="num">In</th>
+                <th className="num">Out</th>
+                <th>Method</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7}>
+                    <div className="empty" style={{ padding: 32 }}>
+                      <Icon name="file" size={28} />
+                      <div className="empty__title">No matching attendance rows</div>
+                      <div className="empty__body">
+                        Try selecting a wider date range or clearing the campus/programme filter.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                rows.map((p, idx) => {
+                  const st = normStatus(p.status)
+                  return (
+                    <tr key={p.id ? `${p.id}-${p.date || idx}` : idx}>
+                      <td>
+                        <div className="strong">{p.name}</div>
+                        {p.date && <div className="caption mono muted">{p.date}</div>}
+                      </td>
+                      <td className="caption muted">{p.programme || '—'}</td>
+                      <td className="caption muted">{p.campus || 'Lagos Main'}</td>
+                      <td>
+                        <Badge status={st === 'half_day' ? 'late' : p.status}>
+                          {st === 'half_day' ? 'Half-day' : undefined}
+                        </Badge>
+                      </td>
+                      <td className="num">{p.in || p.inTime || '—'}</td>
+                      <td className="num">{p.out || p.outTime || '—'}</td>
+                      <td className="caption muted">{p.method || '—'}</td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div className="inline-note inline-note--info mt-16">
         <Icon name="info" size={16} />
         Hours are only counted when both check-in and check-out exist. Rows with a missing check-out
-        are flagged, not estimated.
+        are flagged, not estimated. Server exports include compliance watermarks and timestamps.
       </div>
     </SupervisorShell>
   )

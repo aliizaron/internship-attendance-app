@@ -42,10 +42,22 @@ function buildQuery(params) {
 }
 
 export async function request(path, options = {}) {
-  const { method = 'GET', body, headers = {}, skipAuth = false, signal } = options
+  const {
+    method = 'GET',
+    body,
+    headers = {},
+    skipAuth = false,
+    signal,
+    idempotencyKey,
+  } = options
+
   const finalHeaders = {
     Accept: 'application/json',
     ...headers,
+  }
+
+  if (idempotencyKey) {
+    finalHeaders['Idempotency-Key'] = String(idempotencyKey)
   }
 
   if (!skipAuth) {
@@ -126,10 +138,10 @@ export function requestOtp(email) {
   })
 }
 
-export function verifyOtp(email, code) {
+export function verifyOtp(email, code, extra = {}) {
   return request('/api/auth/otp/verify', {
     method: 'POST',
-    body: { email, code },
+    body: { email, code, ...extra },
     skipAuth: true,
   })
 }
@@ -162,12 +174,21 @@ export function sendKioskHeartbeat(payload) {
   })
 }
 
+export function revokeKioskToken(tokenId, reason = '') {
+  return request(`/api/kiosk/tokens/${encodeURIComponent(tokenId)}/revoke`, {
+    method: 'POST',
+    body: { reason },
+  })
+}
+
 /* ---------------- Attendance ---------------- */
 
-export function scanAttendance(payload) {
+export function scanAttendance(payload, options = {}) {
+  const idempotencyKey = options?.idempotencyKey || payload?.idempotencyKey
   return request('/api/attendance/scan', {
     method: 'POST',
     body: payload,
+    idempotencyKey,
   })
 }
 
@@ -177,6 +198,24 @@ export function getMyState() {
   return request('/api/me/state')
 }
 
+export function updateMyProfile(payload) {
+  return request('/api/me/profile', {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export function submitSatisfaction(payload) {
+  return request('/api/me/satisfaction', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function downloadMyData() {
+  return request('/api/me/export')
+}
+
 export function saveSchedule(days, onboarding = false) {
   return request('/api/me/schedule', {
     method: 'PUT',
@@ -184,10 +223,11 @@ export function saveSchedule(days, onboarding = false) {
   })
 }
 
-export function createRequest(payload) {
+export function createRequest(payload, options = {}) {
   return request('/api/me/requests', {
     method: 'POST',
     body: payload,
+    idempotencyKey: options?.idempotencyKey || payload?.idempotencyKey,
   })
 }
 
@@ -204,6 +244,31 @@ export function requestDeviceRemoval(reason = '') {
   })
 }
 
+/* ---------------- Notifications ---------------- */
+
+export function getNotifications(params) {
+  return request(`/api/notifications${buildQuery(params)}`)
+}
+
+export function markNotificationRead(id) {
+  return request(`/api/notifications/${encodeURIComponent(id)}/read`, {
+    method: 'POST',
+  })
+}
+
+export function markAllNotificationsRead() {
+  return request('/api/notifications/read-all', {
+    method: 'POST',
+  })
+}
+
+export function sendDailyDigest(payload = {}) {
+  return request('/api/notifications/digest', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
 /* ---------------- Supervisor ---------------- */
 
 export function getRoster(params) {
@@ -214,10 +279,11 @@ export function getExceptions(params) {
   return request(`/api/supervisor/exceptions${buildQuery(params)}`)
 }
 
-export function decideException(id, payload) {
+export function decideException(id, payload, options = {}) {
   return request(`/api/supervisor/exceptions/${encodeURIComponent(id)}/decide`, {
     method: 'POST',
     body: payload,
+    idempotencyKey: options?.idempotencyKey || payload?.idempotencyKey,
   })
 }
 
@@ -225,15 +291,64 @@ export function getIntern(id) {
   return request(`/api/supervisor/interns/${encodeURIComponent(id)}`)
 }
 
-export function createManualEntry(personId, payload) {
+export function createManualEntry(personId, payload, options = {}) {
   return request(`/api/supervisor/interns/${encodeURIComponent(personId)}/manual-entry`, {
+    method: 'POST',
+    body: payload,
+    idempotencyKey: options?.idempotencyKey || payload?.idempotencyKey,
+  })
+}
+
+export function overrideSchedule(personId, payload) {
+  return request(`/api/supervisor/interns/${encodeURIComponent(personId)}/schedule-override`, {
     method: 'POST',
     body: payload,
   })
 }
 
+export function getTodaySession(site) {
+  return request(`/api/supervisor/sessions/today${buildQuery({ site })}`)
+}
+
+export function openTodaySession(site) {
+  return request('/api/supervisor/sessions/today/open', {
+    method: 'POST',
+    body: { site },
+  })
+}
+
+export function cancelTodaySession(site, reason = '') {
+  return request('/api/supervisor/sessions/today/cancel', {
+    method: 'POST',
+    body: { site, reason },
+  })
+}
+
+export function rollupTodaySession(site) {
+  return request('/api/supervisor/sessions/today/rollup', {
+    method: 'POST',
+    body: { site },
+  })
+}
+
 export function getReports(params) {
   return request(`/api/supervisor/reports${buildQuery(params)}`)
+}
+
+export function getDailyRosterReport(params) {
+  return request(`/api/supervisor/reports/daily${buildQuery(params)}`)
+}
+
+export function getWeeklyComplianceReport(params) {
+  return request(`/api/supervisor/reports/weekly${buildQuery(params)}`)
+}
+
+export function getMonthlySummaryReport(params) {
+  return request(`/api/supervisor/reports/monthly${buildQuery(params)}`)
+}
+
+export function getReportExportUrl(params) {
+  return `/api/supervisor/reports/export${buildQuery(params)}`
 }
 
 export function getDisplays() {
@@ -252,6 +367,21 @@ export function getAdminOverview() {
   return request('/api/admin/overview')
 }
 
+export function getAdminMetrics(params) {
+  return request(`/api/admin/metrics${buildQuery(params)}`)
+}
+
+export function getAdminSettings() {
+  return request('/api/admin/settings')
+}
+
+export function updateAdminSettings(payload) {
+  return request('/api/admin/settings', {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
 export function createUser(payload) {
   return request('/api/admin/users', {
     method: 'POST',
@@ -264,6 +394,119 @@ export function updateUser(id, payload) {
     method: 'PATCH',
     body: payload,
   })
+}
+
+export const createAdminUser = createUser
+export const updateAdminUser = updateUser
+
+export function getCampuses() {
+  return request('/api/admin/campuses')
+}
+
+export function createCampus(payload) {
+  return request('/api/admin/campuses', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function updateCampus(id, payload) {
+  return request(`/api/admin/campuses/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export function rotateKioskCredentials(campusId) {
+  return request(`/api/admin/campuses/${encodeURIComponent(campusId)}/rotate-kiosk`, {
+    method: 'POST',
+  })
+}
+
+export function getCohorts() {
+  return request('/api/admin/cohorts')
+}
+
+export function createCohort(payload) {
+  return request('/api/admin/cohorts', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function updateCohort(id, payload) {
+  return request(`/api/admin/cohorts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export function importCohortInterns(cohortId, payload) {
+  return request(`/api/admin/cohorts/${encodeURIComponent(cohortId)}/import`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function getHolidays() {
+  return request('/api/admin/holidays')
+}
+
+export function createHoliday(payload) {
+  return request('/api/admin/holidays', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function deleteHoliday(id) {
+  return request(`/api/admin/holidays/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getFlags(params) {
+  return request(`/api/admin/flags${buildQuery(params)}`)
+}
+
+export function escalateFlag(id, reason = '') {
+  return request(`/api/admin/flags/${encodeURIComponent(id)}/escalate`, {
+    method: 'POST',
+    body: { reason },
+  })
+}
+
+export function resolveFlag(id, payload) {
+  return request(`/api/admin/flags/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function previewRetention() {
+  return request('/api/admin/retention/preview')
+}
+
+export function runRetention(payload = {}) {
+  return request('/api/admin/retention/run', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function getRestoreDrills() {
+  return request('/api/admin/restore-drills')
+}
+
+export function recordRestoreDrill(payload) {
+  return request('/api/admin/restore-drills', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function getAuditLog(params) {
+  return request(`/api/admin/audit${buildQuery(params)}`)
 }
 
 /* ---------------- Demo ---------------- */
@@ -286,23 +529,64 @@ export const api = {
   switchRole,
   getKioskToken,
   sendKioskHeartbeat,
+  revokeKioskToken,
   scanAttendance,
   getMyState,
+  updateMyProfile,
+  submitSatisfaction,
+  downloadMyData,
   saveSchedule,
   createRequest,
   withdrawRequest,
   requestDeviceRemoval,
+  getNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  sendDailyDigest,
   getRoster,
   getExceptions,
   decideException,
   getIntern,
   createManualEntry,
+  overrideSchedule,
+  getTodaySession,
+  openTodaySession,
+  cancelTodaySession,
+  rollupTodaySession,
   getReports,
+  getDailyRosterReport,
+  getWeeklyComplianceReport,
+  getMonthlySummaryReport,
+  getReportExportUrl,
   getDisplays,
   rotateDisplay,
   getAdminOverview,
+  getAdminMetrics,
+  getAdminSettings,
+  updateAdminSettings,
   createUser,
   updateUser,
+  createAdminUser,
+  updateAdminUser,
+  getCampuses,
+  createCampus,
+  updateCampus,
+  rotateKioskCredentials,
+  getCohorts,
+  createCohort,
+  updateCohort,
+  importCohortInterns,
+  getHolidays,
+  createHoliday,
+  deleteHoliday,
+  getFlags,
+  escalateFlag,
+  resolveFlag,
+  previewRetention,
+  runRetention,
+  getRestoreDrills,
+  recordRestoreDrill,
+  getAuditLog,
   resetDemo,
 }
 

@@ -3,6 +3,8 @@ import { Button, Field, Logo, Sheet } from '../../components/ui.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { useStore } from '../../data/store.jsx'
 import { navigate } from '../../router.jsx'
+import { getDeviceInfo } from '../../lib/device.js'
+import { t } from '../../lib/i18n.js'
 
 const GIS_SCRIPT_ID = 'google-identity-services'
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
@@ -21,12 +23,26 @@ const GOOGLE_PRESETS = [
     role: 'supervisor',
   },
   {
-    label: 'Admin',
+    label: 'Campus Admin',
+    name: 'Kemi Adeola',
+    email: 'campus.admin@ias.edu',
+    role: 'campus_admin',
+  },
+  {
+    label: 'Programme Admin',
     name: 'Programme Admin',
     email: 'admin@ias.edu',
-    role: 'admin',
+    role: 'programme_admin',
+  },
+  {
+    label: 'Auditor',
+    name: 'Compliance Auditor',
+    email: 'auditor@ias.edu',
+    role: 'auditor',
   },
 ]
+
+const ADMIN_LANDING_ROLES = new Set(['admin', 'programme_admin', 'campus_admin', 'auditor'])
 
 function GoogleIcon() {
   return (
@@ -53,7 +69,7 @@ function GoogleIcon() {
 
 function landingRoute(res, fallbackOnboarded = false) {
   const role = res?.user?.role || res?.profile?.role || 'internee'
-  if (role === 'admin') return '/admin'
+  if (ADMIN_LANDING_ROLES.has(role)) return '/admin'
   if (role === 'supervisor') return '/supervisor/roster'
   const isOnboarded =
     typeof res?.onboarded === 'boolean'
@@ -97,6 +113,7 @@ export function Login() {
   const [gisReady, setGisReady] = useState(false)
   const gisBtnRef = useRef(null)
 
+  const demoMode = Boolean(authConfig?.demoMode)
   const googleClientId =
     authConfig?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
@@ -114,11 +131,20 @@ export function Login() {
             setGoogleBusy(true)
             setError('')
             try {
-              const res = await loginWithGoogle({ credential: response.credential })
-              showToast(`Signed in as ${res?.user?.name || res?.user?.email || 'Google user'}`)
+              const { deviceId, deviceLabel } = getDeviceInfo()
+              const res = await loginWithGoogle({
+                credential: response.credential,
+                deviceId,
+                deviceLabel,
+              })
+              showToast(
+                t('auth.signedInAs', {
+                  name: res?.user?.name || res?.user?.email || 'Google user',
+                }),
+              )
               navigate(landingRoute(res, onboarded))
             } catch (err) {
-              setError(err.message || 'Google sign-in failed.')
+              setError(err.message || t('auth.googleSignInFailed'))
             } finally {
               setGoogleBusy(false)
             }
@@ -149,20 +175,24 @@ export function Login() {
     setError('')
     if (googleClientId && gisReady && window.google?.accounts?.id) {
       window.google.accounts.id.prompt((notification) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+        if ((notification.isNotDisplayed() || notification.isSkippedMoment()) && demoMode) {
           setGoogleModalOpen(true)
         }
       })
       return
     }
-    setGoogleModalOpen(true)
+    if (demoMode) {
+      setGoogleModalOpen(true)
+    } else {
+      setError('Google sign-in is not configured on this server. Use email verification instead.')
+    }
   }
 
   const submit = async (e) => {
     e.preventDefault()
     const trimmed = email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setError('Enter a valid email address.')
+      setError(t('auth.invalidEmail'))
       return
     }
     setError('')
@@ -171,60 +201,64 @@ export function Login() {
       await requestOtp(trimmed)
       navigate('/verify')
     } catch (err) {
-      setError(err.message || 'Could not send a verification code. Try again.')
+      setError(err.message || t('auth.otpSendFailed'))
     } finally {
       setBusy(false)
     }
   }
+
+  const showGoogleButton = Boolean(googleClientId) || demoMode
 
   return (
     <div className="auth">
       <Logo />
       <div className="auth__main">
         <div className="stack stack-12">
-          <h1 className="display-m">Log in</h1>
+          <h1 className="display-m">{t('auth.loginTitle')}</h1>
           <p className="body-lg muted" style={{ maxWidth: 320 }}>
-            Sign in with Google or use the email address your programme has on file.
+            {t('auth.loginSubtitle')}
           </p>
         </div>
 
-        <div className="stack stack-12">
-          {googleClientId ? (
-            <div ref={gisBtnRef} style={{ minHeight: 44 }} />
-          ) : null}
+        {showGoogleButton && (
+          <>
+            <div className="stack stack-12">
+              {googleClientId ? <div ref={gisBtnRef} style={{ minHeight: 44 }} /> : null}
 
-          {(!googleClientId || !gisReady) && (
-            <Button
-              type="button"
-              variant="secondary"
-              block
-              loading={googleBusy}
-              onClick={handleGoogleClick}
-              style={{
-                color: 'var(--ink-900)',
-                background: '#fff',
-                borderColor: 'var(--line-strong)',
-                boxShadow: 'var(--shadow-1)',
-              }}
+              {(!googleClientId || !gisReady) && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  block
+                  loading={googleBusy}
+                  onClick={handleGoogleClick}
+                  style={{
+                    color: 'var(--ink-900)',
+                    background: '#fff',
+                    borderColor: 'var(--line-strong)',
+                    boxShadow: 'var(--shadow-1)',
+                  }}
+                >
+                  <GoogleIcon />
+                  {t('auth.continueWithGoogle')}
+                </Button>
+              )}
+            </div>
+
+            <div
+              className="row row-12"
+              style={{ color: 'var(--text-disabled)', margin: '2px 0' }}
+              aria-hidden="true"
             >
-              <GoogleIcon />
-              Continue with Google
-            </Button>
-          )}
-        </div>
-
-        <div
-          className="row row-12"
-          style={{ color: 'var(--text-disabled)', margin: '2px 0' }}
-          aria-hidden="true"
-        >
-          <span className="divider grow" />
-          <span className="caption muted">or continue with email</span>
-          <span className="divider grow" />
-        </div>
+              <span className="divider grow" />
+              <span className="caption muted">{t('auth.orContinueWithEmail')}</span>
+              <span className="divider grow" />
+            </div>
+          </>
+        )}
 
         <form className="stack stack-16" onSubmit={submit}>
-          <Field label="Email address" id="email" error={error}>
+          <Field label={t('auth.emailLabel')} id="email" error={error}>
             <input
               id="email"
               className="input"
@@ -233,7 +267,7 @@ export function Login() {
               autoComplete="email"
               autoCapitalize="none"
               spellCheck="false"
-              placeholder="adaeze@example.com"
+              placeholder={t('auth.emailPlaceholder')}
               value={email}
               aria-invalid={error ? 'true' : undefined}
               onChange={(e) => {
@@ -243,27 +277,29 @@ export function Login() {
             />
           </Field>
           <Button type="submit" block loading={busy}>
-            Continue with email
+            {t('auth.continueWithEmail')}
           </Button>
-          <p className="caption muted center">
-            We'll send a 6-digit code. No password to remember.
-          </p>
+          <p className="caption muted center">{t('auth.otpHint')}</p>
         </form>
       </div>
 
       <div className="auth__foot">
         <span className="caption muted">
-          Trouble logging in? <span className="strong">Ask your supervisor.</span>
+          {t('auth.troublePrefix')} <span className="strong">{t('auth.troubleAction')}</span>
         </span>
       </div>
 
-      {googleModalOpen && (
+      {demoMode && googleModalOpen && (
         <GoogleEmailModal
           googleClientId={googleClientId}
           onClose={() => setGoogleModalOpen(false)}
           onSignedIn={(res) => {
             setGoogleModalOpen(false)
-            showToast(`Signed in as ${res?.user?.name || res?.user?.email || 'Google user'}`)
+            showToast(
+              t('auth.signedInAs', {
+                name: res?.user?.name || res?.user?.email || 'Google user',
+              }),
+            )
             navigate(landingRoute(res, onboarded))
           }}
         />
@@ -291,7 +327,7 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
     e?.preventDefault()
     const trimmed = gEmail.trim().toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setError('Enter a valid Google email address.')
+      setError(t('auth.invalidGoogleEmail'))
       return
     }
     setBusy(true)
@@ -303,10 +339,13 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
           .split('@')[0]
           .replace(/[._-]+/g, ' ')
           .replace(/\b\w/g, (c) => c.toUpperCase())
+      const { deviceId, deviceLabel } = getDeviceInfo()
       const res = await loginWithGoogle({
         email: trimmed,
         name: derivedName,
         role: gRole,
+        deviceId,
+        deviceLabel,
       })
       onSignedIn(res)
     } catch (err) {
@@ -318,23 +357,23 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
 
   return (
     <Sheet
-      title="Sign in with Google Email"
+      title={t('auth.googleModalTitle')}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button onClick={submit} loading={busy}>
             <GoogleIcon />
-            Continue
+            {t('common.continue')}
           </Button>
         </>
       }
     >
       <form className="stack stack-16" onSubmit={submit}>
         <div className="stack stack-8">
-          <span className="eyebrow">Quick pick</span>
+          <span className="eyebrow">{t('auth.quickPick')}</span>
           <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             {GOOGLE_PRESETS.map((p) => {
               const active = gEmail.toLowerCase() === p.email.toLowerCase()
@@ -354,14 +393,14 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
           </div>
         </div>
 
-        <Field label="Google email" id="google-email" error={error}>
+        <Field label={t('auth.googleEmailLabel')} id="google-email" error={error}>
           <input
             id="google-email"
             className="input"
             type="email"
             inputMode="email"
             autoComplete="email"
-            placeholder="adaeze@example.com"
+            placeholder={t('auth.emailPlaceholder')}
             value={gEmail}
             aria-invalid={error ? 'true' : undefined}
             onChange={(e) => {
@@ -381,7 +420,7 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
           />
         </Field>
 
-        <Field label="Full name (optional)" id="google-name">
+        <Field label={t('auth.fullNameLabel')} id="google-name">
           <input
             id="google-name"
             className="input"
@@ -393,17 +432,20 @@ function GoogleEmailModal({ googleClientId, onClose, onSignedIn }) {
         </Field>
 
         <div className="field">
-          <span className="field__label">Account role</span>
-          <div className="segmented segmented--block">
+          <span className="field__label">{t('auth.accountRoleLabel')}</span>
+          <div className="row row-8" style={{ flexWrap: 'wrap' }}>
             {[
               ['internee', 'Internee'],
               ['supervisor', 'Supervisor'],
-              ['admin', 'Admin'],
+              ['campus_admin', 'Campus Admin'],
+              ['programme_admin', 'Programme Admin'],
+              ['auditor', 'Auditor'],
             ].map(([val, label]) => (
               <button
                 key={val}
                 type="button"
-                className={gRole === val ? 'is-active' : ''}
+                className={'btn ' + (gRole === val ? 'btn--primary' : 'btn--secondary')}
+                style={{ height: 32, padding: '0 10px', fontSize: 12 }}
                 onClick={() => setGRole(val)}
               >
                 {label}
@@ -442,8 +484,8 @@ export function Verify() {
 
   useEffect(() => {
     if (resendIn <= 0) return
-    const t = setTimeout(() => setResendIn((s) => s - 1), 1000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setResendIn((s) => s - 1), 1000)
+    return () => clearTimeout(timer)
   }, [resendIn])
 
   const value = digits.join('')
@@ -481,7 +523,8 @@ export function Verify() {
     setBusy(true)
     setError('')
     try {
-      const res = await verifyOtp(targetEmail, value)
+      const { deviceId, deviceLabel } = getDeviceInfo()
+      const res = await verifyOtp(targetEmail, value, { deviceId, deviceLabel })
       navigate(landingRoute(res, onboarded))
     } catch (err) {
       const remaining =
@@ -513,7 +556,7 @@ export function Verify() {
       setDigits(['', '', '', '', '', ''])
       setAttemptsLeft(5)
       setResendIn(24)
-      showToast('New code sent')
+      showToast(t('auth.newCodeSent'))
       refs.current[0]?.focus()
     } catch (err) {
       setError(err.message || 'Could not resend code. Try again.')
@@ -529,18 +572,18 @@ export function Verify() {
           type="button"
           className="btn btn--icon"
           onClick={() => navigate('/login')}
-          aria-label="Back"
+          aria-label={t('common.back')}
         >
           <Icon name="chevronLeft" size={20} />
         </button>
       </div>
       <div className="auth__main" style={{ marginTop: 8 }}>
         <div className="stack stack-12">
-          <h1 className="heading">Check your email</h1>
+          <h1 className="heading">{t('auth.checkEmailTitle')}</h1>
           <p className="body muted">
-            We sent a 6-digit code to <span className="strong ink">{targetEmail}</span>.{' '}
+            {t('auth.codeSentPrefix')} <span className="strong ink">{targetEmail}</span>.{' '}
             <button type="button" className="text-btn" onClick={() => navigate('/login')}>
-              Change
+              {t('auth.changeEmail')}
             </button>
           </p>
         </div>
@@ -571,7 +614,7 @@ export function Verify() {
           <div className="inline-note inline-note--info">
             <Icon name="info" size={16} />
             <span>
-              Demo code: <span className="mono strong">{formattedDemoCode}</span>
+              {t('auth.demoCode')} <span className="mono strong">{formattedDemoCode}</span>
             </span>
             <button
               type="button"
@@ -579,7 +622,7 @@ export function Verify() {
               style={{ marginLeft: 'auto' }}
               onClick={() => setDigits(String(demoOtpCode).slice(0, 6).split(''))}
             >
-              Use it
+              {t('auth.useCode')}
             </button>
           </div>
         ) : null}
@@ -590,14 +633,14 @@ export function Verify() {
           disabled={value.length < 6 || attemptsLeft <= 0}
           loading={busy}
         >
-          Verify
+          {t('common.verify')}
         </Button>
 
         <div className="row between caption muted">
           <span>
             {resendIn > 0 ? (
               <>
-                Didn't get it? Resend in{' '}
+                {t('auth.resendCountdown')}{' '}
                 <span className="mono">0:{String(resendIn).padStart(2, '0')}</span>
               </>
             ) : (
@@ -607,12 +650,12 @@ export function Verify() {
                 disabled={resending}
                 onClick={handleResend}
               >
-                {resending ? 'Sending…' : 'Send a new code'}
+                {resending ? t('auth.sending') : t('auth.sendNewCode')}
               </button>
             )}
           </span>
         </div>
-        <p className="caption dim">The code expires in 10 minutes.</p>
+        <p className="caption dim">{t('auth.codeExpires')}</p>
       </div>
     </form>
   )

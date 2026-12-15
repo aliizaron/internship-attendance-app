@@ -1,0 +1,94 @@
+{
+  "app": {
+    "name": "IAS — Internship Attendance",
+    "shortName": "IAS"
+  },
+  "common": {
+    "back": "Back",
+    "cancel": "Cancel",
+    "continue": "Continue",
+    "save": "Save",
+    "saveChanges": "Save changes",
+    "verify": "Verify",
+    "loading": "Loading…",
+    "closed": "Closed",
+    "selectedCount": "{count} selected",
+    "minimumDays": "Minimum {min}"
+  },
+  "auth": {
+    "loginTitle": "Log in",
+    "loginSubtitle": "Sign in with Google or use the email address your programme has on file.",
+    "continueWithGoogle": "Continue with Google",
+    "orContinueWithEmail": "or continue with email",
+    "emailLabel": "Email address",
+    "emailPlaceholder": "adaeze@example.com",
+    "continueWithEmail": "Continue with email",
+    "otpHint": "We'll send a 6-digit code. No password to remember.",
+    "troublePrefix": "Trouble logging in?",
+    "troubleAction": "Ask your supervisor.",
+    "invalidEmail": "Enter a valid email address.",
+    "invalidGoogleEmail": "Enter a valid Google email address.",
+    "otpSendFailed": "Could not send a verification code. Try again.",
+    "googleSignInFailed": "Google sign-in failed.",
+    "signedInAs": "Signed in as {name}",
+    "signedOut": "Signed out",
+    "checkEmailTitle": "Check your email",
+    "codeSentPrefix": "We sent a 6-digit code to",
+    "changeEmail": "Change",
+    "demoCode": "Demo code:",
+    "useCode": "Use it",
+    "resendCountdown": "Didn't get it? Resend in",
+    "sendNewCode": "Send a new code",
+    "sending": "Sending…",
+    "newCodeSent": "New code sent",
+    "codeExpires": "The code expires in 10 minutes.",
+    "googleModalTitle": "Sign in with Google Email",
+    "quickPick": "Quick pick",
+    "googleEmailLabel": "Google email",
+    "fullNameLabel": "Full name (optional)",
+    "accountRoleLabel": "Account role",
+    "localGoogleNote": "Using local Google email sign-in. Set VITE_GOOGLE_CLIENT_ID (and backend GOOGLE_CLIENT_ID) to enable live Google OAuth."
+  },
+  "onboarding": {
+    "step2Of2": "Step 2 of 2",
+    "chooseDaysTitle": "Choose your days",
+    "chooseDaysSubtitle": "Pick at least {min} days each week. You can change this later.",
+    "yourScheduleEyebrow": "Your schedule",
+    "yourDaysTitle": "Your days",
+    "yourDaysSubtitle": "Changes require supervisor approval and take effect next Monday.",
+    "proposeScheduleChange": "Propose schedule change",
+    "scheduleSaved": "Your days are saved",
+    "scheduleProposed": "Schedule change proposed for supervisor approval",
+    "scheduleSaveFailed": "Could not save your schedule. Try again.",
+    "summaryEmpty": "Pick at least {min} days each week.",
+    "summaryNeedMore": "You'll attend {days}. Pick {remaining} more day(s).",
+    "summaryReady": "You'll attend {days}.",
+    "pendingBannerTitle": "Selected · awaiting supervisor approval · effective next Mon",
+    "versionHistory": "Version history",
+    "noVersionHistory": "No previous schedule versions recorded yet.",
+    "welcomeTitle": "You're set up",
+    "welcomeFirstCheckIn": "Your first check-in is",
+    "yourWeek": "Your week",
+    "campusWindow": "Campus window",
+    "campusWindowDetail": "Check-in {open}–{close} (late after {lateAfter}) · Check-out {checkoutOpen}–{sessionClose}",
+    "welcomeMinNote": "At least {min} days a week. Changes take effect next Monday after supervisor approval.",
+    "whatHappensNext": "What happens next",
+    "goToHome": "Go to home"
+  },
+  "offline": {
+    "queuedScan": "Offline — scan queued and will sync automatically when reconnected.",
+    "syncedCount": "Synced {count} queued scan(s)",
+    "syncPartial": "Synced {synced} scan(s); {remaining} still pending."
+  },
+  "notifications": {
+    "markedRead": "Notification marked as read",
+    "allMarkedRead": "All notifications marked as read"
+  },
+  "profile": {
+    "updated": "Profile updated",
+    "feedbackThanks": "Thanks for your feedback"
+  },
+  "errors": {
+    "network": "Unable to reach the server. Check your connection."
+  }
+}

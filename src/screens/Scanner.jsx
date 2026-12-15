@@ -7,6 +7,50 @@ import { getKioskToken } from '../lib/api.js'
 import { navigate } from '../router.jsx'
 
 const SCAN_INTERVAL_MS = 120
+const OFFLINE_QUEUE_KEY = 'ias-offline-queue-v1'
+
+function generateIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+function formatClientTime(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  const offsetMin = -date.getTimezoneOffset()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMin)
+  const oh = pad(Math.floor(abs / 60))
+  const om = pad(abs % 60)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${oh}:${om}`
+}
+
+function readDeepLinkToken() {
+  if (typeof window === 'undefined') return ''
+  const hash = window.location.hash || ''
+  const qIdx = hash.indexOf('?')
+  if (qIdx >= 0) {
+    const hashParams = new URLSearchParams(hash.slice(qIdx + 1))
+    const hashToken = hashParams.get('t')
+    if (hashToken && hashToken.trim()) return hashToken.trim()
+  }
+  if (window.location.search) {
+    const searchParams = new URLSearchParams(window.location.search)
+    const searchToken = searchParams.get('t')
+    if (searchToken && searchToken.trim()) return searchToken.trim()
+  }
+  return ''
+}
 
 export function Scanner({ mode = 'in' }) {
   const store = useStore()
@@ -31,6 +75,7 @@ export function Scanner({ mode = 'in' }) {
   const fileInputRef = useRef(null)
   const processingRef = useRef(false)
   const lastScanRef = useRef(0)
+  const deepLinkHandledRef = useRef('')
 
   const checkout = mode === 'out'
 
@@ -54,24 +99,95 @@ export function Scanner({ mode = 'in' }) {
     }
   }, [])
 
+  const queueOfflineScan = useCallback(
+    async (entry) => {
+      const item = {
+        idempotencyKey: entry.idempotencyKey,
+        mode: entry.mode,
+        qrPayload: entry.qrPayload ?? null,
+        backupCode: entry.backupCode ?? null,
+        clientTime: entry.clientTime,
+      }
+      if (typeof store.enqueueOfflineScan === 'function') {
+        await store.enqueueOfflineScan(item)
+        return
+      }
+      try {
+        const raw = localStorage.getItem(OFFLINE_QUEUE_KEY)
+        const list = raw ? JSON.parse(raw) : []
+        const arr = Array.isArray(list) ? list : []
+        if (!arr.some((q) => q.idempotencyKey === item.idempotencyKey)) {
+          arr.push(item)
+          localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(arr))
+        }
+      } catch {
+        /* ignore storage errors */
+      }
+    },
+    [store],
+  )
+
   const submitScan = useCallback(
     async (payload) => {
       if (processingRef.current) return
       processingRef.current = true
       setSubmitting(true)
+
+      const idempotencyKey = payload.idempotencyKey || generateIdempotencyKey()
+      const clientTime = payload.clientTime || formatClientTime()
+      const scanPayload = {
+        qrPayload: payload.qrPayload ?? null,
+        backupCode: payload.backupCode ?? null,
+        mode,
+        idempotencyKey,
+        clientTime,
+        ...(payload.simulate ? { simulate: payload.simulate } : {}),
+      }
+
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      if (isOffline && !payload.simulate) {
+        try {
+          await queueOfflineScan(scanPayload)
+        } finally {
+          processingRef.current = false
+          setSubmitting(false)
+          navigate('/result/queued')
+        }
+        return
+      }
+
       try {
-        const res = await store.scanCode({ mode, ...payload })
-        const outcome = res?.outcome || 'invalid'
+        const res = await store.scanCode(scanPayload)
+        const outcome =
+          res?.outcome ||
+          (res?.held ? 'held' : res?.queued ? 'queued' : 'invalid')
         navigate(`/result/${outcome}`)
       } catch (err) {
+        const networkFailure =
+          (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          err?.status === 0 ||
+          err?.code === 'NETWORK_ERROR' ||
+          err?.name === 'TypeError'
+
+        if (networkFailure && !payload.simulate) {
+          await queueOfflineScan(scanPayload)
+          processingRef.current = false
+          setDetected(false)
+          setSubmitting(false)
+          navigate('/result/queued')
+          return
+        }
+
         processingRef.current = false
         setDetected(false)
         setSubmitting(false)
-        const errOutcome = err?.data?.outcome || (
-          ['expired', 'already', 'closed', 'device', 'invalid', 'queued'].includes(err?.code)
+
+        const errOutcome =
+          err?.data?.outcome ||
+          (['expired', 'already', 'closed', 'device', 'invalid', 'queued', 'held'].includes(err?.code)
             ? err.code
-            : null
-        )
+            : null)
+
         if (payload.backupCode && (!errOutcome || errOutcome === 'invalid')) {
           setManualError(err?.message || 'Code not recognized. Check the 6 characters on the kiosk.')
           return
@@ -80,15 +196,31 @@ export function Scanner({ mode = 'in' }) {
           navigate(`/result/${errOutcome}`)
           return
         }
-        if (err?.status === 0 || err?.code === 'NETWORK_ERROR') {
-          navigate('/result/queued')
-          return
-        }
         store.showToast(err?.message || 'Scan failed. Please try again.')
       }
     },
-    [mode, store],
+    [mode, store, queueOfflineScan],
   )
+
+  // Support native camera deep-link (?t=t1....) on mount
+  useEffect(() => {
+    const deepToken = readDeepLinkToken()
+    if (!deepToken || deepLinkHandledRef.current === deepToken) return
+    deepLinkHandledRef.current = deepToken
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const sp = new URLSearchParams(window.location.search)
+      if (sp.has('t')) {
+        sp.delete('t')
+        const nextSearch = sp.toString()
+        const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+        window.history.replaceState(null, '', cleanUrl)
+      }
+    }
+
+    setDetected(true)
+    submitScan({ qrPayload: deepToken })
+  }, [submitScan])
 
   const submitDetectedQR = useCallback(
     (qrPayload) => {
@@ -104,8 +236,10 @@ export function Scanner({ mode = 'in' }) {
   useEffect(() => {
     let cancelled = false
     processingRef.current = false
-    setDetected(false)
-    setSubmitting(false)
+    if (!deepLinkHandledRef.current) {
+      setDetected(false)
+      setSubmitting(false)
+    }
     setTorch(false)
     setTorchSupported(false)
     setCameraStatus('starting')
@@ -321,6 +455,7 @@ export function Scanner({ mode = 'in' }) {
     ? [
         ['Valid code', 'valid'],
         ['Code expired', 'expired'],
+        ['Held for review', 'held'],
         ['Invalid code', 'invalid'],
         ['No connection', 'queued'],
       ]
@@ -330,6 +465,7 @@ export function Scanner({ mode = 'in' }) {
         ['Already checked in', 'already'],
         ['Outside window', 'closed'],
         ['Device not approved', 'device'],
+        ['Held for review', 'held'],
         ['Invalid code', 'invalid'],
         ['Saved offline', 'queued'],
       ]
