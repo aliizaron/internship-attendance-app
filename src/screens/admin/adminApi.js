@@ -406,7 +406,7 @@ export async function downloadWatermarkedReport({
 export async function fetchPendingEvents(store) {
   const res = await adminRequest('/api/events', store)
   const list = Array.isArray(res) ? res : res?.events || res?.items || []
-  return list.filter((e) => e?.status === 'pending_approval')
+  return list.filter((e) => (e?.approvalStatus || e?.status) === 'pending_approval')
 }
 
 export async function approveEvent(id, store) {
