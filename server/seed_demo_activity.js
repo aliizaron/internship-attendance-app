@@ -2293,6 +2293,188 @@ export async function seedDemoActivity() {
       }
     }
 
+    // 9. Seed Holidays, Restore Drills, Retention Runs, Webhooks & Certificates (so every D1-D7 & VerifyCert feature has live data)
+    if (!Array.isArray(db.holidays)) db.holidays = []
+    const holidaySeeds = [
+      {
+        id: 'hol-xmas-2026',
+        date: '2026-12-25',
+        name: 'Christmas Day',
+        campusId: 'all',
+        campus: 'All project locations',
+        type: 'public_holiday',
+        createdAt: `${addDaysISO(todayISO, -10)}T10:00:00.000Z`,
+        createdBy: adminUser.email,
+      },
+      {
+        id: 'hol-newyear-2027',
+        date: '2027-01-01',
+        name: "New Year's Day",
+        campusId: 'all',
+        campus: 'All project locations',
+        type: 'public_holiday',
+        createdAt: `${addDaysISO(todayISO, -10)}T10:00:00.000Z`,
+        createdBy: adminUser.email,
+      },
+    ]
+    for (const h of holidaySeeds) {
+      if (!db.holidays.some((x) => x.id === h.id || x.date === h.date)) {
+        db.holidays.push(h)
+      }
+    }
+
+    if (!Array.isArray(db.drills)) db.drills = []
+    if (db.drills.length === 0) {
+      db.drills.push(
+        {
+          id: 'drill-q4-2026',
+          executedAt: `${addDaysISO(todayISO, -5)}T10:00:00.000Z`,
+          executedBy: adminUser.name,
+          executedByEmail: adminUser.email,
+          environment: 'production-replica',
+          outcome: 'passed',
+          rtoSeconds: 19,
+          notes: 'Full JSON snapshot + hash-chain audit verification passed with zero data loss.',
+        },
+        {
+          id: 'drill-q3-2026',
+          executedAt: `${addDaysISO(todayISO, -28)}T10:00:00.000Z`,
+          executedBy: adminUser.name,
+          executedByEmail: adminUser.email,
+          environment: 'staging',
+          outcome: 'passed',
+          rtoSeconds: 24,
+          notes: 'Automated quarterly restore drill verified.',
+        },
+      )
+    }
+
+    if (!Array.isArray(db.retentionRuns)) db.retentionRuns = []
+    if (db.retentionRuns.length === 0) {
+      db.retentionRuns.push(
+        {
+          id: 'ret-run-1',
+          runAt: `${addDaysISO(todayISO, -7)}T10:00:00.000Z`,
+          triggeredBy: adminUser.email,
+          dryRun: true,
+          evidenceStrippedCount: 0,
+          recordsPurgedCount: 0,
+          auditLogsAffected: 0,
+          notes: 'Scheduled weekly retention dry-run (0 records past 90/365d horizon).',
+        },
+        {
+          id: 'ret-run-2',
+          runAt: `${addDaysISO(todayISO, -14)}T10:00:00.000Z`,
+          triggeredBy: adminUser.email,
+          dryRun: false,
+          evidenceStrippedCount: 12,
+          recordsPurgedCount: 0,
+          auditLogsAffected: 1,
+          notes: 'Stripped expired device/IP metadata older than 90 days.',
+        },
+      )
+    }
+
+    if (!Array.isArray(db.webhooks)) db.webhooks = []
+    if (db.webhooks.length === 0) {
+      db.webhooks.push(
+        {
+          id: 'wh-slack-ops',
+          name: 'Slack #attendance-alerts',
+          provider: 'slack',
+          url: 'https://hooks.slack.com/services/T000/B000/OPERATIONS',
+          events: ['attendance.held', 'kiosk.offline', 'daily.digest'],
+          enabled: true,
+          createdAt: `${addDaysISO(todayISO, -12)}T10:00:00.000Z`,
+          lastTriggeredAt: `${addDaysISO(todayISO, -1)}T10:00:00.000Z`,
+          lastStatus: '200 OK (simulated)',
+        },
+        {
+          id: 'wh-teams-hr',
+          name: 'Microsoft Teams · Operations',
+          provider: 'teams',
+          url: 'https://outlook.office.com/webhook/operations-channel',
+          events: ['logbook.submitted', 'attendance.scan'],
+          enabled: true,
+          createdAt: `${addDaysISO(todayISO, -9)}T10:00:00.000Z`,
+          lastTriggeredAt: `${addDaysISO(todayISO, -2)}T10:00:00.000Z`,
+          lastStatus: '200 OK (simulated)',
+        },
+      )
+    }
+
+    if (!Array.isArray(db.certificates)) db.certificates = []
+    const daniel = memberMap['daniel.ssemakula@project-ops.org']
+    const brenda = memberMap['brenda.namazzi@project-ops.org']
+    const certSeeds = [
+      daniel && {
+        code: 'IAS-CERT-2026-0001',
+        userId: daniel.id,
+        internName: daniel.name,
+        studentRef: daniel.studentRef,
+        campus: daniel.campus,
+        programme: daniel.programme,
+        totalHours: 142.5,
+        requiredHours: 160,
+        attendanceRate: 94,
+        issuedAt: `${addDaysISO(todayISO, -2)}T10:00:00.000Z`,
+        status: 'verified',
+      },
+      brenda && {
+        code: 'IAS-CERT-2026-0002',
+        userId: brenda.id,
+        internName: brenda.name,
+        studentRef: brenda.studentRef,
+        campus: brenda.campus,
+        programme: brenda.programme,
+        totalHours: 164,
+        requiredHours: 160,
+        attendanceRate: 96,
+        issuedAt: `${addDaysISO(todayISO, -1)}T10:00:00.000Z`,
+        status: 'verified',
+      },
+    ].filter(Boolean)
+    for (const c of certSeeds) {
+      if (!db.certificates.some((x) => x.code === c.code)) {
+        db.certificates.push(c)
+      }
+    }
+
+    // 10. Refresh today's live state (sessions, displays, todayByUser, active events) for current date
+    for (const camp of db.campuses) {
+      if (db.displays[camp.slug]) {
+        db.displays[camp.slug].lastHeartbeatAt = nowISO
+        db.displays[camp.slug].lastRotationAt = nowISO
+        db.displays[camp.slug].status = 'online'
+      }
+      getOrCreateSession(db, camp.slug, todayISO, now)
+    }
+    for (const u of Object.values(memberMap)) {
+      if (!u) continue
+      const existingToday = db.todayByUser[u.id]
+      if (existingToday && existingToday.date !== todayISO) {
+        db.todayByUser[u.id] = {
+          ...existingToday,
+          date: todayISO,
+        }
+      }
+    }
+    for (const evt of db.events || []) {
+      if (evt.code === 'TECH-HACK26') {
+        evt.startDate = addDaysISO(todayISO, -1)
+        evt.endDate = addDaysISO(todayISO, 1)
+        evt.date = evt.startDate
+      } else if (evt.code === 'OPS-ALLHANDS' || evt.code === 'SEC-CLINIC') {
+        evt.startDate = todayISO
+        evt.endDate = todayISO
+        evt.date = todayISO
+      } else if (evt.code === 'REG-SUMMIT') {
+        evt.startDate = addDaysISO(todayISO, 3)
+        evt.endDate = addDaysISO(todayISO, 3)
+        evt.date = evt.startDate
+      }
+    }
+
     // Final invariant guards
     const finalSuperAdmins = db.users.filter((u) => u.role === 'super_admin')
     if (finalSuperAdmins.length > 1) {
